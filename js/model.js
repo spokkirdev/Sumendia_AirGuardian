@@ -1,5 +1,10 @@
 // Modelo exportado desde analysis/analyze.py (DecisionTreeRegressor, max_depth=5)
-export const DATA = window.AG_DATA;
+if (!globalThis.AG_DATA) {
+  const err = new Error('Faltan los datos del modelo (window.AG_DATA): ejecuta «uv run analysis/analyze.py».');
+  err.agKind = 'data'; // boot.js muestra el aviso adecuado
+  throw err;
+}
+export const DATA = globalThis.AG_DATA;
 const NODES = DATA.model.nodes;
 const FEAT = DATA.model.features; // ["hour","TEMP","Iws"]
 

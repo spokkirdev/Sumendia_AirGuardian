@@ -26,8 +26,11 @@ export const PRESETS = {
 const ORDER = ['low', 'medium', 'high'];
 const KEY = 'ag-quality';
 
-/** Lee la GPU con un contexto temporal (antes de crear el renderer, para decidir el antialias). */
+/** Lee la GPU con un contexto temporal (antes de crear el renderer, para decidir el antialias).
+ *  boot.js ya lo hace al arrancar: se reutiliza su resultado para no crear un segundo contexto. */
 function gpuInfo() {
+  const boot = globalThis.AG_BOOT;
+  if (boot && typeof boot.gpu === 'string') return { gpu: boot.gpu, ok: boot.webgl };
   try {
     const c = document.createElement('canvas');
     const gl = c.getContext('webgl2') || c.getContext('webgl');

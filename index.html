@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Política de seguridad: solo recursos propios. El hash autoriza el importmap en línea (si se cambia,
+     las pruebas avisan del hash nuevo). 'unsafe-inline' en estilos: lo exigen los atributos style de las
+     plantillas (posiciones y colores calculados); no permite ejecutar código. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-B4VYw+JG44jvTuJTpYzmNA1OC9yQM8T436FZsgZFQI0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0b0f14">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,17 +18,12 @@
 <meta name="claude:search" content="Air Guardian es un laboratorio 3D low poly en primera persona para explorar cómo cambia la concentración estimada de PM2.5 en Pekín según la hora, la temperatura y el viento acumulado. Empieza con un periódico que resume el análisis de datos y continúa en un laboratorio con reloj, termómetro, acumulador de viento, corchera de gráficas y un ventanal a una ciudad cuya bruma refleja la estimación de un árbol de decisión.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Libre+Franklin:wght@400;600;800&family=Caveat:wght@600;700&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/libre-franklin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/caveat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/style.css">
 <link rel="modulepreload" href="vendor/three/build/three.min.js">
-<script type="importmap">
-{ "imports": {
-  "three": "./vendor/three/build/three.min.js",
-  "three/addons/": "./vendor/three/examples/jsm/"
-} }
-</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three/build/three.min.js", "three/addons/": "./vendor/three/examples/jsm/" } }</script>
 </head>
 <body>
 
@@ -328,6 +328,24 @@
 
 <div id="loading"><div class="spinner"></div><span>Preparando el laboratorio…</span></div>
 
+<!-- ============ AVISOS DE ERROR (los gestiona js/boot.js) ============ -->
+<div id="fatal" hidden role="alert">
+  <div class="fatal-card">
+    <h2></h2>
+    <p></p>
+    <code hidden></code>
+    <button class="cta" id="fatalReload">Recargar</button>
+  </div>
+</div>
+<div id="glLost" hidden role="alert">
+  <div class="fatal-card">
+    <h2>Recuperando los gráficos…</h2>
+    <p>El navegador ha reiniciado la tarjeta gráfica (suele pasar al suspender el equipo). Si la escena no vuelve en unos segundos, recarga la página.</p>
+    <button class="cta" id="glReload">Recargar</button>
+  </div>
+</div>
+
+<script src="js/boot.js"></script>
 <script src="data/model.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>
