@@ -12,6 +12,7 @@
 // mezcla aditiva y el confeti en un canvas 2D que solo trabaja durante la celebración.
 import * as THREE from 'three';
 import { DATA, BANDS, bandOf, predict, smogLevel, LEAVES, MAE } from './model.js';
+import { Q } from './quality.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 0) => v.toLocaleString('es-ES', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -400,7 +401,7 @@ export function createCrisis(ctx) {
     $('crisisCard').hidden = true;
     setBanner('ok');
     sound.fanfare();
-    confetti.fire(ctx.reduceMotion ? 60 : 260);
+    confetti.fire(Math.round((ctx.reduceMotion ? 60 : 260) * Math.max(0.5, Q.fx)));
     fwUntil = 11; nextRocket = 0;
     drawBillboard(true);
     ctx.markDirty();
@@ -592,13 +593,13 @@ export function createCrisis(ctx) {
     });
   }
   function explode(r) {
-    const n = 110 + ((Math.random() * 60) | 0), sp = 26 + Math.random() * 16, two = Math.random() < 0.35 ? FW_COLS[(Math.random() * FW_COLS.length) | 0] : r.c;
+    const n = Math.round((110 + Math.random() * 60) * Q.fx), sp = 26 + Math.random() * 16, two = Math.random() < 0.35 ? FW_COLS[(Math.random() * FW_COLS.length) | 0] : r.c;
     for (let i = 0; i < n; i++) {
       const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, s = Math.sqrt(1 - u * u), v = sp * (0.85 + Math.random() * 0.3);
       const c = i % 3 ? r.c : two;
       fireworks.emit(r.x, r.y, r.z, s * Math.cos(a) * v, u * v + 4, s * Math.sin(a) * v, c[0] * FW_GAIN, c[1] * FW_GAIN, c[2] * FW_GAIN, 1.5 + Math.random() * 1.0);
     }
-    for (let i = 0; i < 14; i++) fireworks.emit(r.x, r.y, r.z, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, 3, 3, 3, 0.35);
+    for (let i = 0; i < 14 * Q.fx; i++) fireworks.emit(r.x, r.y, r.z, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, 3, 3, 3, 0.35);
     sound.pop();
   }
   function updateFireworks(dt) {
@@ -705,8 +706,10 @@ export function createCrisis(ctx) {
     // bruma interior: sigue a la estimación
     haze.visible = vis.alert > 0.01;
     if (haze.visible) {
-      hMat.opacity = vis.alert * smogLevel(vis.pm) * 0.55;
-      for (let i = 0; i < HN; i++) {
+      const hn = Math.floor(HN * Q.particles);
+      hGeo.setDrawRange(0, hn);
+      hMat.opacity = Math.min(0.9, vis.alert * smogLevel(vis.pm) * 0.55 / Math.pow(Q.particles, 0.3));
+      for (let i = 0; i < hn; i++) {
         const j = i * 3, s = hSeed[i];
         hPos[j] += (0.12 + s * 0.25) * dt; hPos[j + 1] += Math.sin(time * 0.7 + s * 30) * 0.05 * dt;
         if (hPos[j] > 8.5) hPos[j] = -8.5;

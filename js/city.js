@@ -1,5 +1,6 @@
 // Pekín low poly visto desde el ventanal. Todo lo atmosférico depende de la estimación.
 import * as THREE from 'three';
+import { Q, lit } from './quality.js';
 
 const GROUND_Y = -55;
 const rand = mulberry32(2014);
@@ -195,32 +196,31 @@ export function buildCity(scene) {
 
   // suelo y montañas
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: '#6c7a5e', roughness: 1, flatShading: true }));
+    lit({ color: '#6c7a5e', roughness: 1, flatShading: true }));
   ground.position.y = GROUND_Y - 0.1;
   group.add(ground);
 
-  const mountains = [];
+  // montañas: una sola malla con color por vértice (antes, 26 mallas y 26 llamadas de dibujo).
+  // Las llamadas a rand() van en el mismo orden de siempre, así que la ciudad no cambia.
+  const mGeos = [];
   for (let i = 0; i < 26; i++) {
     const a = -0.95 + (i / 25) * 1.9;
     const dist = R(820, 1050);
-    const g = new THREE.ConeGeometry(R(90, 190), R(110, 260), 6, 1);
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: rand() < 0.5 ? '#5d6c86' : '#6d7a8f', flatShading: true, roughness: 1 }));
-    m.position.set(Math.sin(a) * dist, GROUND_Y + g.parameters.height / 2 - 10, -Math.cos(a) * dist);
-    m.rotation.y = rand() * 3;
-    group.add(m); mountains.push(m);
+    const rad = R(90, 190), hgt = R(110, 260);
+    const col = rand() < 0.5 ? '#5d6c86' : '#6d7a8f';
+    const g = new THREE.ConeGeometry(rad, hgt, 6, 1).rotateY(rand() * 3);
+    mGeos.push(paint(g.translate(Math.sin(a) * dist, GROUND_Y + hgt / 2 - 10, -Math.cos(a) * dist), col));
   }
+  group.add(new THREE.Mesh(merge(mGeos), lit({ vertexColors: true, flatShading: true, roughness: 1 })));
 
-  // calles
-  const roadMat = new THREE.MeshStandardMaterial({ color: '#3b3f45', roughness: 1 });
+  // calles: también fusionadas en una malla
+  const roadMat = lit({ color: '#3b3f45', roughness: 1 });
   const roads = [];
   for (let z = -40; z > -720; z -= 60) roads.push({ axis: 'x', c: z });
   for (let x = -480; x <= 480; x += 80) roads.push({ axis: 'z', c: x });
-  for (const r of roads) {
-    const m = new THREE.Mesh(r.axis === 'x' ? new THREE.PlaneGeometry(1000, 7) : new THREE.PlaneGeometry(7, 720), roadMat);
-    m.rotation.x = -Math.PI / 2;
-    m.position.set(r.axis === 'x' ? 0 : r.c, GROUND_Y + 0.05, r.axis === 'x' ? r.c : -380);
-    group.add(m);
-  }
+  group.add(new THREE.Mesh(merge(roads.map((r) =>
+    (r.axis === 'x' ? new THREE.PlaneGeometry(1000, 7) : new THREE.PlaneGeometry(7, 720)).rotateX(-Math.PI / 2)
+      .translate(r.axis === 'x' ? 0 : r.c, GROUND_Y + 0.05, r.axis === 'x' ? r.c : -380))), roadMat));
 
   // edificios
   const palette = ['#c7c1b4', '#b8b2a6', '#d8cfbd', '#9aa6b0', '#8fa9bf', '#c99f83', '#a8a39a', '#e2dccd', '#7f8c99'];
@@ -249,7 +249,7 @@ export function buildCity(scene) {
   }
   boxes.push(superTall(60, -380), loopTower(130, -320));
   const winTex = windowTexture();
-  const bMat = new THREE.MeshStandardMaterial({
+  const bMat = lit({
     vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0.05,
     emissive: '#ffffff', emissiveMap: winTex, emissiveIntensity: 0,
   });
@@ -257,13 +257,13 @@ export function buildCity(scene) {
   city.geometry.computeBoundingSphere();
   group.add(city);
 
-  const lmMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.8 });
+  const lmMat = lit({ vertexColors: true, flatShading: true, roughness: 0.8 });
   const landmarks = new THREE.Mesh(merge([templeOfHeaven(-90, -160), palaceHall(40, -120, 0.9), pagoda(-40, -80), needleTower(-210, -400)]), lmMat);
   group.add(landmarks);
 
   // árboles (instanciados)
   const treeG = new THREE.ConeGeometry(3, 9, 6).translate(0, 4.5, 0);
-  const trees = new THREE.InstancedMesh(treeG, new THREE.MeshStandardMaterial({ color: '#3f6b43', flatShading: true }), 600);
+  const trees = new THREE.InstancedMesh(treeG, lit({ color: '#3f6b43', flatShading: true }), 600);
   const m4 = new THREE.Matrix4();
   for (let i = 0; i < 600; i++) {
     const r = roads[(rand() * roads.length) | 0];
@@ -392,12 +392,14 @@ export function buildCity(scene) {
   const outside = { day: 1, smog: 0, horizon: new THREE.Color() };
 
   function setState(s) { smog = s.smog; hour = s.hour; wind = s.wind; }
+  const sunV = new THREE.Vector3();
+  const SUN_W = C('#fff3d6'), SUN_O = C('#ff7a3a'), PM_DAY = C('#b59468'), PM_NIGHT = C('#8c7550'), PM_CLEAN = C('#d9d4c8');
 
   function update(dt, time) {
     // posición del sol según la hora (amanecer 6 h, mediodía 12 h, ocaso 18 h)
     const a = ((hour - 6) / 12) * Math.PI;
     const elev = Math.sin(a);
-    const sunDir = new THREE.Vector3(-Math.cos(a) * 0.9, elev, -0.75).normalize();
+    const sunDir = sunV.set(-Math.cos(a) * 0.9, elev, -0.75).normalize();
     const day = THREE.MathUtils.smoothstep(elev, -0.12, 0.22);
     const duskF = Math.max(0, 1 - Math.abs(elev) / 0.3) * (hour > 4 && hour < 21 ? 1 : 0);
 
@@ -414,7 +416,7 @@ export function buildCity(scene) {
       skyU.top.value.lerp(ALERT_TOP, fx.alert * 0.35);
     }
     skyU.sunDir.value.copy(sunDir);
-    skyU.sunColor.value.set('#fff3d6').lerp(tmp3.set('#ff7a3a'), Math.min(1, smog * 0.8 + duskF * 0.6));
+    skyU.sunColor.value.copy(SUN_W).lerp(SUN_O, Math.min(1, smog * 0.8 + duskF * 0.6));
     skyU.sunStrength.value = (elev > -0.05 ? 1 : 0) * (1 - smog * 0.75);
     skyU.stars.value = (1 - day) * (1 - smog) * 0.9;
 
@@ -440,12 +442,14 @@ export function buildCity(scene) {
     carMat.size = 2.4 + (1 - day) * 1.6;
     carMat.opacity = 0.35 + (1 - day) * 0.65;
 
-    // partículas: cantidad, opacidad y color siguen a la estimación; la deriva, al viento
-    const visible = Math.floor(PN * (0.02 + 0.98 * smog));
+    // partículas: cantidad, opacidad y color siguen a la estimación; la deriva, al viento.
+    // Con menos calidad se dibujan menos (Q.particles), algo más grandes y opacas para no perder densidad.
+    const qp = Q.particles, comp = 1 / Math.pow(qp, 0.3);
+    const visible = Math.floor(PN * qp * (0.02 + 0.98 * smog));
     pGeo.setDrawRange(0, visible);
-    pMat.opacity = (0.15 + smog * 0.6) * (0.55 + 0.45 * day);
-    pMat.size = (0.8 + smog * 1.2) * (0.6 + 0.4 * day);
-    pMat.color.set(day > 0.5 ? '#b59468' : '#8c7550').lerp(tmp3.set('#d9d4c8'), 1 - smog);
+    pMat.opacity = Math.min(0.95, (0.15 + smog * 0.6) * (0.55 + 0.45 * day) * comp);
+    pMat.size = (0.8 + smog * 1.2) * (0.6 + 0.4 * day) * comp;
+    pMat.color.copy(day > 0.5 ? PM_DAY : PM_NIGHT).lerp(PM_CLEAN, 1 - smog);
     const speed = 1.5 + wind * 38;
     for (let i = 0; i < visible; i++) {
       const k = i * 3, sd = pSeed[i];
@@ -455,20 +459,24 @@ export function buildCity(scene) {
     }
     pGeo.attributes.position.needsUpdate = true;
 
+    const nh = Q.hazeLayers, hk = Math.sqrt(hazeLayers.length / nh);
     hazeLayers.forEach((m, i) => {
-      m.material.opacity = Math.pow(smog, 1.3) * (0.42 - i * 0.03);
+      m.visible = i < nh;
+      m.material.opacity = Math.min(0.85, Math.pow(smog, 1.3) * (0.42 - i * 0.03) * hk);
       m.material.color.copy(scene.fog.color);
       m.position.x = Math.sin(time * 0.02 + i) * 40 * (0.3 + wind);
     });
 
-    // tráfico
-    for (let i = 0; i < CARS; i++) {
-      const c = cars[i];
+    // tráfico (con menos calidad, menos coches: Q.cars)
+    const nCars = Math.max(EMER, Math.floor(CARS * Q.cars));
+    carGeo.setDrawRange(0, nCars);
+    for (let i = 0; i < nCars; i++) {
+      const c = cars[i], j = i * 3;
       c.s += c.v * c.dir * dt;
       if (c.s > 500) c.s = -500; else if (c.s < -500) c.s = 500;
       const off = c.dir * 1.6;
-      if (c.r.axis === 'x') carPos.set([c.s, GROUND_Y + 1, c.r.c + off], i * 3);
-      else carPos.set([c.r.c + off, GROUND_Y + 1, -380 + c.s * 0.68], i * 3);
+      if (c.r.axis === 'x') { carPos[j] = c.s; carPos[j + 1] = GROUND_Y + 1; carPos[j + 2] = c.r.c + off; }
+      else { carPos[j] = c.r.c + off; carPos[j + 1] = GROUND_Y + 1; carPos[j + 2] = -380 + c.s * 0.68; }
     }
     carGeo.attributes.position.needsUpdate = true;
 
