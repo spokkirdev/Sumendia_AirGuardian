@@ -3,7 +3,7 @@ import { DATA, BANDS } from './model.js';
 import { $, fmt, esc } from './util.js';
 
 const P = DATA.patterns, H = P.headlines, M = DATA.model.metrics;
-const INK = '#171512', AMBER = '#c4631b', SKY = '#2f78b7', GREY = '#8b847a';
+const INK = '#171512', AMBER = '#c4631b', SKY = '#2f78b7';
 const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const MONTHS_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DIRS = { cv: 'Calma / variable', SE: 'Sureste', NE: 'Noreste', NW: 'Noroeste' };
@@ -37,7 +37,7 @@ function vbars(rows, { w = 360, h = 170, colorFn, hi }) {
     const x = 5 + i * bw;
     b += `<rect x="${x + 3}" y="${h - 22 - bh}" width="${bw - 6}" height="${bh}" fill="${colorFn ? colorFn(r, i) : INK}" rx="1.5"/>`;
     b += `<text x="${x + bw / 2}" y="${h - 6}" text-anchor="middle" class="tick">${esc(r.label)}</text>`;
-    if (hi && hi(r, i)) b += `<text x="${x + bw / 2}" y="${h - 28 - bh}" text-anchor="middle" class="val">${fmt(r.v)}</text>`;
+    if (hi?.(r, i)) b += `<text x="${x + bw / 2}" y="${h - 28 - bh}" text-anchor="middle" class="val">${fmt(r.v)}</text>`;
   });
   return svg(w, h, b);
 }
@@ -125,17 +125,17 @@ export function renderNewspaper() {
   const gain = ((1 - M.mae / M.mae_baseline_mean) * 100).toFixed(1);
   const sp = DATA.model.split;
   $('methodBody').textContent = `Árbol de decisión de 5 niveles (${DATA.model.n_leaves} hojas) con solo tres variables: hora, temperatura y viento acumulado. Entrenado con el 80 % más antiguo de los datos y evaluado en el 20 % final (${fmtDate(sp.test_from)} a ${fmtDate(sp.test_to)}). Mejora un ${gain.replace('.', ',')} % a predecir siempre la media, pero el error sigue siendo alto: capta tendencias, no episodios extremos.`;
-  $('maeRow').innerHTML = [
+  $('maeRow').innerHTML = `${[
     ['MAE del árbol', M.mae, true],
     ['Siempre la media', M.mae_baseline_mean],
     ['Media por hora', M.mae_baseline_hour],
   ]
     .map(([l, v, hl]) => `<div class="${hl ? 'hl' : ''}"><b>${fmt(v, 1)}</b><span>${l}</span></div>`)
-    .join('') + `<p>µg/m³ de error absoluto medio en el periodo de prueba · R² = ${fmt(M.r2, 2)}</p>`;
+    .join('')}<p>µg/m³ de error absoluto medio en el periodo de prueba · R² = ${fmt(M.r2, 2)}</p>`;
 
   // --- distribución
   const hRows = P.hist.map((r) => ({ label: r.hi >= 1000 ? `> ${r.lo}` : `${r.lo}–${r.hi}`, v: r.pct }));
-  $('chHist').innerHTML = hbars(hRows, { w: 380, rowH: 22, labelW: 80, colorFn: (r, i) => bandColor(P.hist[i].lo + 0.1) }).replace(/class="val">([\d.,]+)</g, 'class="val">$1 %<');
+  $('chHist').innerHTML = hbars(hRows, { w: 380, rowH: 22, labelW: 80, colorFn: (_r, i) => bandColor(P.hist[i].lo + 0.1) }).replace(/class="val">([\d.,]+)</g, 'class="val">$1 %<');
   // (porcentajes con un decimal)
 }
 

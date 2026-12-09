@@ -61,12 +61,12 @@ export const bandOf = (p) => BANDS.find((b) => p <= b.max);
 /** 0 = cielo limpio, 1 = la peor niebla que puede dar el modelo. */
 export function smogLevel(p) {
   const t = Math.min(1, Math.max(0, (p - 15) / 170));
-  return Math.pow(t, 0.9);
+  return t ** 0.9;
 }
 
 // --- curvas de dependencia: el modelo evaluado variando una sola variable
 export const IWS_MIN = 0.45, IWS_MAX = 400;
-export const iwsFromSlider = (s) => IWS_MIN * Math.pow(IWS_MAX / IWS_MIN, s);
+export const iwsFromSlider = (s) => IWS_MIN * (IWS_MAX / IWS_MIN) ** s;
 export const sliderFromIws = (v) => Math.log(v / IWS_MIN) / Math.log(IWS_MAX / IWS_MIN);
 
 export function curveHour(temp, iws) {

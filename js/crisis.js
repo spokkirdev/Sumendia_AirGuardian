@@ -104,7 +104,8 @@ class Sound {
     if (this.ctx) { this.wake(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    const c = this.ctx = new AC();
+    const c = new AC();
+    this.ctx = c;
     this.master = c.createGain(); this.master.gain.value = this.muted ? 0 : 0.5; this.master.connect(c.destination);
     const len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
@@ -188,7 +189,8 @@ class Sound {
 class Confetti {
   constructor(canvas) { this.c = canvas; this.x = canvas.getContext('2d'); this.p = []; this.on = false; }
   fire(n) {
-    const w = this.c.width = innerWidth, h = this.c.height = innerHeight;
+    const w = innerWidth, h = innerHeight;
+    this.c.width = w; this.c.height = h;
     const cols = ['#f3b23a', '#3ecf8e', '#4aa8ff', '#ff5a7a', '#c7d93b', '#ffffff', '#9f7aea'];
     for (let i = 0; i < n; i++) {
       const side = i % 2 ? 1 : 0;
@@ -393,7 +395,7 @@ export function createCrisis(ctx) {
     else people = 'El aire ya está por debajo del umbral de afectados';
     el.innerHTML = `<b><i>${ico}</i>${esc(title)}</b>${Math.abs(d) > 0.5 ? `<strong>${d < 0 ? '−' : '+'}${fmt(a)} µg/m³</strong>` : ''}<span>${esc(people)}</span>`;
     el.style.setProperty('--s', String(1 + Math.min(1, a / 120) * 0.45));
-    el.className = ''; void el.offsetWidth; el.className = 'show ' + kind;
+    el.className = ''; void el.offsetWidth; el.className = `show ${kind}`;
     const fx = $('crisisFx');
     fx.classList.remove('flash-bad', 'flash-good'); void fx.offsetWidth;
     if (kind === 'great' || kind === 'good') fx.classList.add('flash-good');
@@ -718,7 +720,7 @@ export function createCrisis(ctx) {
     if (haze.visible) {
       const hn = Math.floor(HN * Q.particles);
       hGeo.setDrawRange(0, hn);
-      hMat.opacity = Math.min(0.9, vis.alert * smogLevel(vis.pm) * 0.55 / Math.pow(Q.particles, 0.3));
+      hMat.opacity = Math.min(0.9, vis.alert * smogLevel(vis.pm) * 0.55 / Q.particles ** 0.3);
       for (let i = 0; i < hn; i++) {
         const j = i * 3, s = hSeed[i];
         hPos[j] += (0.12 + s * 0.25) * dt; hPos[j + 1] += Math.sin(time * 0.7 + s * 30) * 0.05 * dt;

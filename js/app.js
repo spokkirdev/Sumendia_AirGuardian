@@ -203,7 +203,7 @@ function setParams(p, source) {
     const d = S.pm - lastPm;
     const el = $('delta');
     el.textContent = `${d > 0 ? '▲ +' : '▼ −'}${fmt(Math.abs(d))} µg/m³ ${d > 0 ? 'más turbio' : 'más limpio'}`;
-    el.className = 'hud-delta show ' + (d > 0 ? 'up' : 'down');
+    el.className = `hud-delta show ${d > 0 ? 'up' : 'down'}`;
     clearTimeout(el._t); el._t = setTimeout(() => (el.className = 'hud-delta'), 2600);
   }
   lastPm = S.pm;
@@ -512,7 +512,7 @@ function guideGo(i) {
   const n = STOPS.length;
   $('guidePrevName').textContent = STOPS[(gi - 1 + n) % n].name;
   $('guideNextName').textContent = STOPS[(gi + 1) % n].name;
-  $('guideSteps').innerHTML = STOPS.map((s, k) => `<i class="${k === gi ? 'on' : ''}" title="${esc(s.name)}"></i>`).join('') + `<span>${gi + 1} / ${n}</span>`;
+  $('guideSteps').innerHTML = `${STOPS.map((s, k) => `<i class="${k === gi ? 'on' : ''}" title="${esc(s.name)}"></i>`).join('')}<span>${gi + 1} / ${n}</span>`;
   frameStop(st);
 }
 function guideGoId(id) {
@@ -561,11 +561,11 @@ let locked = false, skipMoves = 0;
 function exitLock() { if (document.pointerLockElement) document.exitPointerLock(); }
 function requestLock() {
   if (touch.on || mode !== 'free' || !canvas.requestPointerLock || locked) return;
-  const plain = () => { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* sigue el modo arrastre */ } };
+  const plain = () => { try { const q = canvas.requestPointerLock(); if (q?.catch) q.catch(() => {}); } catch { /* sigue el modo arrastre */ } };
   try {
     // movimiento "en bruto" (sin aceleración del sistema) donde el navegador lo permite
     const p = canvas.requestPointerLock({ unadjustedMovement: true });
-    if (p && p.catch) p.catch(plain);
+    if (p?.catch) p.catch(plain);
   } catch { plain(); }
 }
 document.addEventListener('pointerlockchange', () => {
@@ -766,7 +766,7 @@ const clock = new THREE.Timer();
 const vis = { smog: 0.45, hour: 15, wind: 0, liquid: 0, pm: 0 };
 const fwd = new THREE.Vector3(), right = new THREE.Vector3(), wish = new THREE.Vector3(), vel = new THREE.Vector3();
 const WHITE = new THREE.Color('#ffffff');
-let bobPhase = 0, bobAmp = 0, selId = undefined, hintOn = null;
+let bobPhase = 0, bobAmp = 0, selId, hintOn = null;
 
 let lastT = 0, warm = 0, lastMenu = 0;
 const hudCache = { pm: null, fill: -1 };
@@ -873,7 +873,7 @@ function loop(now = performance.now()) {
   if (sel !== selId) {
     selId = sel;
     const it = labApi.interact.find((i) => i.id === sel);
-    silhouette.select(it ? [it.group] : [], it && it.color);
+    silhouette.select(it ? [it.group] : [], it?.color);
   }
   const pulse = 0.5 + 0.5 * Math.sin(time * 2.6);
   silhouette.uniforms.strength.value = 0.7 + 0.3 * pulse;
