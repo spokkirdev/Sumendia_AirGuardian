@@ -2,6 +2,8 @@
 
 **Una ciudad interactiva que hace visible la contaminación.**
 
+**Versión en línea:** https://spokkirdev.github.io/Sumendia_AirGuardian/ (GitHub Pages, sin instalar nada).
+
 Air Guardian responde a una pregunta: *¿cómo variaría el nivel estimado de PM2.5 en Pekín al cambiar la hora y las condiciones meteorológicas?*
 
 La experiencia tiene dos partes:
@@ -84,7 +86,7 @@ Se abre `http://localhost:8000` en el navegador. Para usar otro puerto: `uv run 
 
 > Hace falta un servidor local porque la web usa módulos de JavaScript, que los navegadores no cargan con `file://`. Cualquier servidor estático vale, por ejemplo `uv run python -m http.server -d web 8000`.
 
-La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier hosting estático (GitHub Pages, Netlify, un bucket…). Three.js va incluido en `web/vendor/`, así que no depende de CDNs. Las fuentes se cargan de Google Fonts y, sin conexión, se usan las del sistema.
+La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier hosting estático (GitHub Pages, Netlify, un bucket…). La versión en línea se sirve desde la rama `gh-pages`, que contiene solo `web/`; para actualizarla tras un cambio: `git subtree push --prefix web origin gh-pages`. Three.js va incluido en `web/vendor/`, así que no depende de CDNs. Las fuentes se cargan de Google Fonts y, sin conexión, se usan las del sistema.
 
 ### Controles
 
