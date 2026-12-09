@@ -15,6 +15,7 @@ import socket
 import threading
 import webbrowser
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -23,7 +24,7 @@ WEB = ROOT / "web"
 class Handler(http.server.SimpleHTTPRequestHandler):
     """Archivos estáticos con tipos MIME correctos, cabeceras de seguridad y sin caché (desarrollo)."""
 
-    extensions_map = {
+    extensions_map: ClassVar[dict[str, str]] = {
         **http.server.SimpleHTTPRequestHandler.extensions_map,
         ".js": "text/javascript",
         ".mjs": "text/javascript",
@@ -41,12 +42,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")  # en local, cada recarga ve el último cambio
         super().end_headers()
 
-    def list_directory(self, path):  # noqa: ANN001
+    def list_directory(self, path):
         """Sin listados de carpetas: solo se sirven archivos."""
         self.send_error(404, "No encontrado")
         return None
 
-    def log_message(self, format: str, *args) -> None:  # noqa: A002, ANN002
+    def log_message(self, format: str, *args) -> None:
         # solo errores: el registro de cada petición tapa los mensajes útiles
         if len(args) > 1 and str(args[1]).startswith(("4", "5")):
             super().log_message(format, *args)
@@ -56,7 +57,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Sirve la carpeta web/ en local")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--no-browser", action="store_true")
-    ap.add_argument("--lan", action="store_true", help="escucha en la red local para probar en móvil o tableta")
+    ap.add_argument(
+        "--lan", action="store_true", help="escucha en la red local para probar en móvil o tableta"
+    )
     ap.add_argument("--dir", type=Path, default=WEB, help="carpeta a servir (por defecto web/)")
     args = ap.parse_args()
 
@@ -71,7 +74,9 @@ def main() -> None:
         print(f"Air Guardian en {url}  (Ctrl+C para parar)")
         if args.lan:
             print(f"Desde otro dispositivo de la misma red wifi: http://{lan_ip()}:{args.port}/")
-            print("Aviso: cualquier equipo de esta red puede abrir la web mientras el servidor esté en marcha.")
+            print(
+                "Aviso: cualquier equipo de esta red puede abrir la web mientras el servidor esté en marcha."
+            )
         if not args.no_browser:
             threading.Timer(0.8, lambda: webbrowser.open(url)).start()
         try:

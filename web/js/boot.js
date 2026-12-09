@@ -43,7 +43,7 @@
       var lose = gl.getExtension('WEBGL_lose_context');
       if (lose) lose.loseContext(); // libera el contexto de prueba
       return { ok: true, gpu: gpu };
-    } catch (e) { return { ok: false, gpu: '' }; }
+    } catch (_e) { return { ok: false, gpu: '' }; }
   }
   var probe = probeWebGL();
 

@@ -9,3 +9,26 @@ dependencies = [
     "pandas>=3.1.2",
     "scikit-learn>=1.9.1",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["web/vendor"]
+
+[tool.ruff.lint]
+# errores, estilo básico, imports ordenados, bugs habituales, sintaxis moderna y simplificaciones
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # caracteres «ambiguos» (×, –, µ): son intencionados en textos en español
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+addopts = "-q"
+
+[tool.ruff.lint.isort]
+known-first-party = ["analyze", "csp", "serve"]

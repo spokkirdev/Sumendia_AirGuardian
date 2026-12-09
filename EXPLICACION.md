@@ -883,7 +883,7 @@ Hace falta servidor HTTP porque los módulos ES no se cargan desde `file://`. Cu
 
 ### 15.2 Puerta de depuración `window.__ag`
 
-Desde la consola del navegador (F12):
+Solo existe si la web se abre con **`?debug`** en la URL (o con `localStorage['ag-debug'] = '1'`): en producción no se exponen las piezas internas. Desde la consola del navegador (F12):
 
 ```js
 __ag.setParams({ hour: 3, temp: -5, iws: 1 })   // cambia el escenario
@@ -897,9 +897,28 @@ __ag.quality.Q; __ag.quality.setChoice('low')
 __ag.fx.renderer.info.render.calls                // llamadas de dibujo del último fotograma
 ```
 
-### 15.3 Pruebas automáticas con Chrome sin interfaz
+### 15.3 Pruebas automáticas
 
-El proyecto no tiene una batería de tests unitarios: es un prototipo muy visual. Se verifica con **capturas automáticas**: un script Node (no versionado) arranca Chrome en modo *headless* con depuración remota, se conecta por **CDP** (Chrome DevTools Protocol, un WebSocket con comandos JSON), navega a la web, ejecuta código con `Runtime.evaluate` (usando `__ag` y clics por DOM), hace capturas con `Page.captureScreenshot` y recoge errores de consola. Para móvil se emula con `Emulation.setDeviceMetricsOverride`, `setUserAgentOverride` y `setTouchEmulationEnabled`.
+Todo se ejecuta con un solo comando, en el mismo orden que la CI:
+
+```bash
+uv run tools/check.py          # ruff, pytest, CSP, biome, node --test y reproducibilidad de los datos
+uv run tools/check.py --e2e    # además, el recorrido completo en Chrome sin interfaz
+```
+
+| Capa | Herramienta | Qué comprueba |
+|---|---|---|
+| Lint Python | **ruff** (lint + formato) | Errores, imports, estilo; `zip(strict=True)` como red de seguridad en los cruces de tramos |
+| Análisis | **pytest** `tests/python/test_analysis.py` | Limpieza (41.757 filas), patrones, split 80/20, que el árbol mejora las tres referencias, semilla fija y que **regenerar los datos da los mismos bytes** que los publicados |
+| Contrato | `tests/python/test_contract.py` | Estructura de `model.json` (sin ciclos ni nodos huérfanos), `model.js` = envoltorio exacto de `model.json` y **paridad**: el recorrido del JSON y el `web/js/model.js` real (ejecutado con Node) coinciden con `sklearn.predict` en ~62.000 casos |
+| Seguridad | `tests/python/test_security.py` | Huellas de three.js, hash de la CSP, CSP restrictiva, ningún recurso de terceros, sin manejadores en línea, y el servidor local (cabeceras, sin listados, sin salir de `web/`) |
+| JS unitario | **node --test** `tests/js/` | `model.js` (camino, umbral `<=`, bandas, `smogLevel`, escala log invertible, reglas) y `util.js` (`esc`, `fmt`) |
+| Lint JS | **Biome** 2.6.10 vía `npx` (sin `package.json`) | Variables sin declarar o sin usar, imports muertos, asignaciones en expresiones… |
+| E2E | `tests/e2e/smoke.mjs` | Ver abajo |
+
+**E2E con Chrome sin interfaz.** `tests/e2e/cdp.mjs` es un cliente propio de **CDP** (Chrome DevTools Protocol, un WebSocket con comandos JSON) sin dependencias. `smoke.mjs` arranca `serve.py` en un puerto aleatorio y Chrome *headless*, abre la web con `?debug`, ejecuta código con `Runtime.evaluate` (usando `__ag` y clics por DOM) y recoge excepciones, errores de consola, violaciones de CSP y todas las peticiones de red. Escenarios: recorrido completo (periódico → 8 paradas guiadas → HUD → inmersivo → crisis hasta el informe), pérdida y recuperación del contexto WebGL, `__ag` ausente sin `?debug`, datos que no cargan (interceptados con `Fetch.failRequest`), móvil vertical emulado y equipo sin WebGL (`--disable-3d-apis`). Falla si hay cualquier error o una sola petición a otro dominio. `AG_SHOTS=1` guarda capturas en `tests/e2e/out/`.
+
+**Integración continua** (`.github/workflows/ci.yml`): en cada push y pull request, tres trabajos (Python, JS y E2E, este con las capturas como artefacto). En `main`, si todo pasa y la variable `PAGES_FROM_ACTIONS` vale `true`, publica `web/` en GitHub Pages con `actions/deploy-pages`.
 
 Limitación: sin GPU, Chrome usa **SwiftShader** (WebGL por software): la detección siempre da "baja" y los FPS no son representativos. Sirve para comprobar que todo funciona y se ve bien, **no para medir rendimiento real**.
 
@@ -919,7 +938,9 @@ git subtree push --prefix web origin gh-pages
 
 - `web/.nojekyll`: GitHub Pages procesa por defecto los sitios con Jekyll (un generador de sitios estáticos), que ignora archivos y carpetas que empiezan por `_`. Este archivo vacío lo desactiva.
 - Todas las rutas de la web son **relativas** (`./vendor/...`, `css/style.css`), por eso funciona tanto en `localhost:8000/` como en `spokkirdev.github.io/Sumendia_AirGuardian/`.
-- Flujo: cambio → commit en `main` → `git push` → `git subtree push --prefix web origin gh-pages` → GitHub publica en 1–2 minutos.
+- Flujo actual: cambio → commit en `main` → `git push` → `git subtree push --prefix web origin gh-pages` → GitHub publica en 1–2 minutos.
+- **Flujo recomendado (CI):** en Settings → Pages elegir «GitHub Actions» como fuente y crear la variable `PAGES_FROM_ACTIONS = true`. A partir de ahí, cada push a `main` que pase todas las pruebas se publica solo y la rama `gh-pages` deja de hacer falta.
+- `.gitattributes` fija el fin de línea LF en todas las plataformas: las huellas SHA-256 y el hash de la CSP dependen de los bytes exactos.
 
 ---
 
@@ -957,8 +978,7 @@ git subtree push --prefix web origin gh-pages
 - Iconos PNG del manifiesto por si algún navegador no acepta SVG.
 - `IWS_MAX = 400` recorta el máximo real (565).
 - El texto "Análisis de 41.757 horas" del HTML está escrito a mano.
-- `main.js` concentra muchas responsabilidades (~950 líneas); candidatos a extraer: controles, modo guiado, misiones/HUD.
-- Sin tests unitarios (p. ej., comprobar en CI que `predictPath` coincide con `model.predict` de scikit-learn para miles de entradas aleatorias sería un test muy valioso y barato).
+- `app.js` concentra muchas responsabilidades (~950 líneas); candidatos a extraer: controles, modo guiado, misiones/HUD.
 - README: completar "Reparto del trabajo" y "otras herramientas de IA".
 
 ---
@@ -972,7 +992,7 @@ Copia y pega cualquiera de estas en una conversación junto con este documento (
 2. ¿Por qué un split aleatorio daría un MAE engañosamente bajo en esta serie temporal? Dame un ejemplo concreto.
 3. ¿Qué significa exactamente "importancia de una variable" en un árbol y qué problemas tiene esa medida?
 4. Si quisiera mejorar el R², ¿qué variables del dataset añadirías y cómo afectaría a la interfaz?
-5. Escríbeme un test que verifique que `predictPath` en JS coincide con scikit-learn.
+5. Explícame cómo funciona la prueba de paridad de `tests/python/test_contract.py` (ejecuta `model.js` con Node) y cómo la ampliarías.
 
 **3D y render**
 6. Explícame el pipeline de WebGL desde `renderer.render()` hasta el píxel en pantalla: vertex shader, rasterizado, fragment shader.

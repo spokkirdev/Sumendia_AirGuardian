@@ -52,7 +52,7 @@ def main() -> int:
         print("CSP correcta")
         return 0
     if fixed != html:
-        args.file.write_text(fixed, encoding="utf-8")
+        args.file.write_text(fixed, encoding="utf-8", newline="\n")
         print(f"Hash actualizado: {importmap_hash(html)}")
     else:
         print("El hash ya estaba al día")

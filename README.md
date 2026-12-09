@@ -126,6 +126,15 @@ Al cerrar un panel con su botón, el ratón vuelve a quedar capturado sin un cli
 
 ---
 
+## Comprobaciones automáticas
+
+```bash
+uv run tools/check.py          # lint (ruff, biome), pruebas (pytest, node --test), CSP y datos reproducibles
+uv run tools/check.py --e2e    # además, el recorrido completo en Chrome sin interfaz
+```
+
+Las pruebas verifican, entre otras cosas, que la estimación de la web coincide con la de scikit-learn en más de 60.000 casos, que regenerar los datos da exactamente los mismos archivos y que la web no hace ninguna petición a terceros. La CI de GitHub (`.github/workflows/ci.yml`) ejecuta lo mismo en cada cambio. Hace falta Node ≥ 22 para las pruebas de JavaScript (sin instalar paquetes) y Chrome para las E2E.
+
 ## Estructura
 
 ```
@@ -135,6 +144,10 @@ air-guardian/
 ├── analysis/analyze.py      # limpieza, patrones, modelo, MAE y exportación
 ├── serve.py                 # servidor local (--port, --no-browser, --lan, --dir)
 ├── tools/csp.py             # mantiene el hash del importmap en la CSP de index.html
+├── tools/check.py           # todas las comprobaciones en un comando (como la CI)
+├── tests/                   # python/ (pytest), js/ (node --test), e2e/ (Chrome sin interfaz)
+├── .github/workflows/ci.yml # integración continua y publicación en GitHub Pages
+├── biome.json               # linter de JavaScript
 ├── data/PRSA_data_2010.1.1-2014.12.31.csv
 └── web/
     ├── index.html · css/style.css · css/fonts.css · manifest.webmanifest · icon.svg

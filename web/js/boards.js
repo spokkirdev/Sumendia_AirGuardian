@@ -262,7 +262,7 @@ export function makeHoloTree() {
 
 // ================================================================ letrero LED
 export function makeLed() {
-  const { c, x, t } = canvasTex(1024, 220);
+  const { x, t } = canvasTex(1024, 220);
   // alert = true durante la simulación de crisis: cabecera roja de alerta
   function draw(pm, alert = false) {
     const bd = bandOf(pm);
@@ -284,7 +284,7 @@ export function makeLed() {
 
 // ================================================================ esfera de reloj 24 h
 export function makeClockFace() {
-  const { c, x, t } = canvasTex(1024, 1024);
+  const { x, t } = canvasTex(1024, 1024);
   const cx = 512;
   x.fillStyle = '#fbf6ea'; x.beginPath(); x.arc(cx, cx, 500, 0, 7); x.fill();
   // arco día/noche
@@ -308,7 +308,7 @@ export function makeClockFace() {
 
 // ================================================================ escala del termómetro
 export function makeThermoScale() {
-  const { c, x, t } = canvasTex(256, 1024);
+  const { x, t } = canvasTex(256, 1024);
   x.fillStyle = '#f4efe4'; x.fillRect(0, 0, 256, 1024);
   for (let v = -20; v <= 45; v += 5) {
     const y = 980 - ((v + 20) / 65) * 940;
@@ -322,7 +322,7 @@ export const thermoY = (v) => (v + 20) / 65; // 0..1 a lo largo de la escala
 
 // ================================================================ esfera del medidor de viento
 export function makeGauge() {
-  const { c, x, t } = canvasTex(512, 512);
+  const { x, t } = canvasTex(512, 512);
   function draw(iws) {
     x.fillStyle = '#10181f'; x.beginPath(); x.arc(256, 256, 250, 0, 7); x.fill();
     const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
@@ -347,7 +347,7 @@ export function makeGauge() {
 // Dos pantallas vivas: una consola con los parámetros y la estimación, y la curva horaria del modelo.
 export function makeMonitor(kind = 'console') {
   const W = 512, H = 300;
-  const { c, x, t } = canvasTex(W, H);
+  const { x, t } = canvasTex(W, H);
   function draw(s) {
     const bd = bandOf(s.pm);
     x.fillStyle = '#0a1219'; x.fillRect(0, 0, W, H);
@@ -394,7 +394,7 @@ export function makeMonitor(kind = 'console') {
 // ================================================================ pizarra blanca (estática, cifras de DATA)
 export function makeWhiteboard() {
   const W = 1024, H = 480;
-  const { c, x, t } = canvasTex(W, H);
+  const { x, t } = canvasTex(W, H);
   const M = DATA.model;
   x.fillStyle = '#f7f9fa'; x.fillRect(0, 0, W, H);
   x.fillStyle = 'rgba(120,140,160,.08)'; x.fillRect(30, 30, W - 60, H - 60);
@@ -433,7 +433,7 @@ export function makeWhiteboard() {
 // ================================================================ póster de tabla periódica (decorativo, sin cifras del análisis)
 export function makePoster() {
   const W = 512, H = 360;
-  const { c, x, t } = canvasTex(W, H);
+  const { x, t } = canvasTex(W, H);
   x.fillStyle = '#f4f1ea'; x.fillRect(0, 0, W, H);
   x.fillStyle = '#1d1b18'; x.font = `800 26px ${SANS}`; x.fillText('Tabla periódica', 24, 40);
   const cols = ['#f6ad55', '#68d391', '#63b3ed', '#fc8181', '#b794f4', '#f6e05e'];
@@ -450,7 +450,7 @@ export function makePoster() {
 
 // ================================================================ cartel luminoso de salida
 export function makeExitSign() {
-  const { c, x, t } = canvasTex(256, 96);
+  const { x, t } = canvasTex(256, 96);
   x.fillStyle = '#0f8a45'; x.fillRect(0, 0, 256, 96);
   x.fillStyle = '#eafff1'; x.font = `800 44px ${SANS}`; x.textAlign = 'center'; x.fillText('SALIDA', 128, 64);
   t.needsUpdate = true;
@@ -460,7 +460,7 @@ export function makeExitSign() {
 // ================================================================ consola del botón rojo
 /** Franjas diagonales amarillas y negras (señal de peligro). */
 export function makeHazard() {
-  const { c, x, t } = canvasTex(256, 256);
+  const { x, t } = canvasTex(256, 256);
   x.fillStyle = '#f3b23a'; x.fillRect(0, 0, 256, 256);
   x.fillStyle = '#1c1a17';
   for (let i = -256; i < 512; i += 64) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 32, 0); x.lineTo(i + 32 - 256, 256); x.lineTo(i - 256, 256); x.closePath(); x.fill(); }
@@ -470,7 +470,7 @@ export function makeHazard() {
 }
 /** Placa de la consola: «SIMULADOR DE CRISIS». */
 export function makeAlarmPlate() {
-  const { c, x, t } = canvasTex(512, 160);
+  const { x, t } = canvasTex(512, 160);
   x.fillStyle = '#d8232a'; x.fillRect(0, 0, 512, 160);
   x.strokeStyle = '#fff'; x.lineWidth = 8; x.strokeRect(10, 10, 492, 140);
   x.fillStyle = '#fff'; x.textAlign = 'center';

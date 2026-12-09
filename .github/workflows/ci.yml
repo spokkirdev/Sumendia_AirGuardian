@@ -1,0 +1,99 @@
+# Integración continua: cada push y pull request pasa lint, pruebas, contrato de datos,
+# reproducibilidad y el recorrido E2E en Chrome. En main, si todo pasa, publica en GitHub Pages.
+#
+# Publicación: requiere Settings → Pages → Source = «GitHub Actions» y la variable de repositorio
+# PAGES_FROM_ACTIONS = true (Settings → Secrets and variables → Actions → Variables). Mientras no
+# exista, el despliegue se omite y sigue valiendo la rama gh-pages (git subtree push).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BIOME: "@biomejs/biome@2.6.10"
+
+jobs:
+  python:
+    name: Python (lint, pruebas, reproducibilidad)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # para la prueba de paridad que ejecuta web/js/model.js
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+      - run: uv run tools/csp.py --check
+      - name: Los datos publicados se regeneran idénticos
+        run: |
+          uv run analysis/analyze.py > /dev/null
+          git diff --exit-code --stat -- web/data
+
+  js:
+    name: JavaScript (lint y pruebas unitarias)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx --yes "$BIOME" lint --error-on-warnings
+      - run: node --test "tests/js/*.test.mjs"
+
+  e2e:
+    name: E2E (Chrome sin interfaz)
+    runs-on: ubuntu-latest
+    needs: [python, js]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: uv sync --locked
+      - name: Recorrido completo y casos de fallo
+        run: AG_SHOTS=1 node tests/e2e/smoke.mjs
+        env:
+          CHROME: /usr/bin/google-chrome
+      - name: Capturas (siempre, para revisar fallos)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-e2e
+          path: tests/e2e/out/
+          if-no-files-found: ignore
+
+  deploy:
+    name: Publicar en GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PAGES_FROM_ACTIONS == 'true'
+    needs: [e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4

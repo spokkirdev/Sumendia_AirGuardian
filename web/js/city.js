@@ -422,7 +422,7 @@ export function buildCity(scene) {
 
     // niebla: la visibilidad es la estimación
     scene.fog.color.copy(skyU.horizon.value).multiplyScalar(0.92 + 0.08 * day);
-    scene.fog.density = 0.0005 + Math.pow(smog, 1.2) * 0.0042;
+    scene.fog.density = 0.0005 + smog ** 1.2 * 0.0042;
 
     sun.position.copy(sunDir).multiplyScalar(500);
     sun.color.copy(skyU.sunColor.value);
@@ -444,7 +444,7 @@ export function buildCity(scene) {
 
     // partículas: cantidad, opacidad y color siguen a la estimación; la deriva, al viento.
     // Con menos calidad se dibujan menos (Q.particles), algo más grandes y opacas para no perder densidad.
-    const qp = Q.particles, comp = 1 / Math.pow(qp, 0.3);
+    const qp = Q.particles, comp = 1 / qp ** 0.3;
     const visible = Math.floor(PN * qp * (0.02 + 0.98 * smog));
     pGeo.setDrawRange(0, visible);
     pMat.opacity = Math.min(0.95, (0.15 + smog * 0.6) * (0.55 + 0.45 * day) * comp);
@@ -462,7 +462,7 @@ export function buildCity(scene) {
     const nh = Q.hazeLayers, hk = Math.sqrt(hazeLayers.length / nh);
     hazeLayers.forEach((m, i) => {
       m.visible = i < nh;
-      m.material.opacity = Math.min(0.85, Math.pow(smog, 1.3) * (0.42 - i * 0.03) * hk);
+      m.material.opacity = Math.min(0.85, smog ** 1.3 * (0.42 - i * 0.03) * hk);
       m.material.color.copy(scene.fog.color);
       m.position.x = Math.sin(time * 0.02 + i) * 40 * (0.3 + wind);
     });

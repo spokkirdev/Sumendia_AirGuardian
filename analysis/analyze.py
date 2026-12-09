@@ -37,12 +37,9 @@ OUT_DIR = ROOT / "web" / "data"
 
 UCI_ZIP = "https://archive.ics.uci.edu/static/public/381/beijing+pm2+5+data.zip"
 MIRROR = "https://raw.githubusercontent.com/jbrownlee/Datasets/master/pollution.csv"
-# Huellas SHA-256 aceptadas del CSV: mismo contenido, distinto fin de línea
-# (UCI lo publica con CRLF; el espejo y la copia del repositorio, con LF).
-KNOWN_SHA256 = {
-    "892e9559205d16d32623135c127a3951c12e46ea1e0b3093e107ce89a9fd60e2",  # LF (repo, espejo)
-    "4127f868775e31b3956522adc0ec75af8937dde6a3896e8beed3a376c6d27f1c",  # CRLF (zip de UCI)
-}
+# Huella SHA-256 del contenido del CSV, normalizado (fin de línea LF y sin saltos finales): así coincide
+# la copia de UCI (CRLF y salto final), la del espejo (CRLF) y la del repositorio (LF).
+CSV_SHA256 = "34da912a99e1f6327ce28cddcec8deb28a80295e8d3065057dc51387f8fe2670"
 
 FEATURES = ["hour", "TEMP", "Iws"]
 TARGET = "pm2.5"
@@ -50,14 +47,15 @@ SEED = 42
 
 
 # ---------------------------------------------------------------- carga
-def sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+def fingerprint(data: bytes) -> str:
+    """SHA-256 del contenido, independiente del fin de línea y de los saltos finales."""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n").rstrip(b"\n")).hexdigest()
 
 
 def verified(data: bytes, origin: str) -> bytes:
     """Rechaza un CSV descargado cuyo contenido no sea el publicado por UCI."""
-    digest = sha256(data)
-    if digest not in KNOWN_SHA256:
+    digest = fingerprint(data)
+    if digest != CSV_SHA256:
         raise ValueError(f"El CSV de {origin} no supera la comprobación de integridad (SHA-256 {digest}).")
     return data
 
@@ -65,7 +63,7 @@ def verified(data: bytes, origin: str) -> bytes:
 def ensure_csv() -> Path:
     """Devuelve la ruta al CSV; lo descarga (UCI → espejo) y verifica su huella si no existe."""
     if CSV_PATH.exists():
-        if sha256(CSV_PATH.read_bytes()) not in KNOWN_SHA256:
+        if fingerprint(CSV_PATH.read_bytes()) != CSV_SHA256:
             print(f"· Aviso: {CSV_NAME} no coincide con la versión publicada; los resultados pueden variar.")
         return CSV_PATH
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -75,7 +73,7 @@ def ensure_csv() -> Path:
             z = zipfile.ZipFile(io.BytesIO(r.read()))
         name = next(n for n in z.namelist() if n.endswith(".csv"))
         data = verified(z.read(name), "UCI")
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"  UCI no disponible ({exc}); probando espejo…")
         with urllib.request.urlopen(MIRROR, timeout=60) as r:
             data = verified(r.read(), "el espejo")
@@ -117,13 +115,13 @@ def patterns(df: pd.DataFrame) -> dict:
     t_edges = list(range(-20, 45, 5))
     t_bins = pd.cut(df["TEMP"], bins=t_edges, right=False)
     by_temp = grouped(df, t_bins, lambda iv: f"{int(iv.left)}…{int(iv.right)}")
-    for item, iv in zip(by_temp, sorted(t_bins.dropna().unique())):
+    for item, iv in zip(by_temp, sorted(t_bins.dropna().unique()), strict=True):
         item["mid"] = (iv.left + iv.right) / 2
 
     i_edges = [0, 2, 5, 10, 20, 40, 80, 160, 1000]
     i_bins = pd.cut(df["Iws"], bins=i_edges, right=False)
     by_iws = grouped(df, i_bins, lambda iv: f"{int(iv.left)}–{int(iv.right)}")
-    for item, iv in zip(by_iws, sorted(i_bins.dropna().unique())):
+    for item, iv in zip(by_iws, sorted(i_bins.dropna().unique()), strict=True):
         item["lo"], item["hi"] = float(iv.left), float(iv.right)
 
     by_month = grouped(df, "month")
@@ -132,13 +130,22 @@ def patterns(df: pd.DataFrame) -> dict:
 
     # mapa hora × estación
     season = df["month"].map(
-        {12: "Invierno", 1: "Invierno", 2: "Invierno", 3: "Primavera", 4: "Primavera",
-         5: "Primavera", 6: "Verano", 7: "Verano", 8: "Verano", 9: "Otoño",
-         10: "Otoño", 11: "Otoño"}
+        {
+            12: "Invierno",
+            1: "Invierno",
+            2: "Invierno",
+            3: "Primavera",
+            4: "Primavera",
+            5: "Primavera",
+            6: "Verano",
+            7: "Verano",
+            8: "Verano",
+            9: "Otoño",
+            10: "Otoño",
+            11: "Otoño",
+        }
     )
-    hs = df.assign(season=season).pivot_table(
-        index="season", columns="hour", values=TARGET, aggfunc="mean"
-    )
+    hs = df.assign(season=season).pivot_table(index="season", columns="hour", values=TARGET, aggfunc="mean")
     hour_season = {s: [round(float(v), 1) for v in hs.loc[s].values] for s in hs.index}
 
     # histograma de pm2.5 (log-friendly)
@@ -150,7 +157,7 @@ def patterns(df: pd.DataFrame) -> dict:
     ]
 
     # correlaciones de Spearman (robusta a la cola larga de Iws y pm2.5)
-    corr = df[FEATURES + ["DEWP", "PRES", TARGET]].corr(method="spearman")[TARGET]
+    corr = df[[*FEATURES, "DEWP", "PRES", TARGET]].corr(method="spearman")[TARGET]
     corr = {k: round(float(v), 3) for k, v in corr.items() if k != TARGET}
 
     # titulares
@@ -170,10 +177,14 @@ def patterns(df: pd.DataFrame) -> dict:
         "calm_vs_windy_ratio": round(float(calm / windy), 2),
         "cold_mean": round(float(cold), 1),
         "warm_mean": round(float(warm), 1),
-        "peak_hour": hmax["key"], "peak_hour_mean": hmax["mean"],
-        "low_hour": hmin["key"], "low_hour_mean": hmin["mean"],
-        "worst_month": mmax["key"], "worst_month_mean": mmax["mean"],
-        "best_month": mmin["key"], "best_month_mean": mmin["mean"],
+        "peak_hour": hmax["key"],
+        "peak_hour_mean": hmax["mean"],
+        "low_hour": hmin["key"],
+        "low_hour_mean": hmin["mean"],
+        "worst_month": mmax["key"],
+        "worst_month_mean": mmax["mean"],
+        "best_month": mmin["key"],
+        "best_month_mean": mmin["mean"],
         "overall_mean": round(float(df[TARGET].mean()), 1),
         "overall_median": round(float(df[TARGET].median()), 1),
         "max_value": int(worst[TARGET]),
@@ -183,9 +194,15 @@ def patterns(df: pd.DataFrame) -> dict:
     }
 
     return {
-        "by_hour": by_hour, "by_temp": by_temp, "by_iws": by_iws,
-        "by_month": by_month, "by_year": by_year, "by_dir": by_dir,
-        "hour_season": hour_season, "hist": hist, "spearman": corr,
+        "by_hour": by_hour,
+        "by_temp": by_temp,
+        "by_iws": by_iws,
+        "by_month": by_month,
+        "by_year": by_year,
+        "by_dir": by_dir,
+        "hour_season": hour_season,
+        "hist": hist,
+        "spearman": corr,
         "headlines": headlines,
     }
 
@@ -228,15 +245,13 @@ def train(df: pd.DataFrame) -> dict:
     err_by_band = []
     for lo, hi in [(0, 35), (35, 75), (75, 150), (150, 1000)]:
         m = (yte.values >= lo) & (yte.values < hi)
-        err_by_band.append(
-            {"lo": lo, "hi": hi, "n": int(m.sum()), "mae": round(float(abs_err[m].mean()), 1)}
-        )
+        err_by_band.append({"lo": lo, "hi": hi, "n": int(m.sum()), "mae": round(float(abs_err[m].mean()), 1)})
 
     # muestra para el gráfico real vs predicho (1 de cada 12 h)
     sample = test_df.iloc[::12]
     scatter = [
         [round(float(a), 1), round(float(b), 1)]
-        for a, b in zip(sample[TARGET], model.predict(sample[FEATURES]))
+        for a, b in zip(sample[TARGET], model.predict(sample[FEATURES]), strict=True)
     ]
 
     print(export_text(model, feature_names=FEATURES, decimals=1, max_depth=3))
@@ -247,10 +262,11 @@ def train(df: pd.DataFrame) -> dict:
         "n_leaves": int(model.get_n_leaves()),
         "nodes": tree_to_json(model),
         "importances": {
-            f: round(float(v), 3) for f, v in zip(FEATURES, model.feature_importances_)
+            f: round(float(v), 3) for f, v in zip(FEATURES, model.feature_importances_, strict=True)
         },
         "split": {
-            "train_rows": len(train_df), "test_rows": len(test_df),
+            "train_rows": len(train_df),
+            "test_rows": len(test_df),
             "train_from": train_df["date"].min().strftime("%Y-%m-%d"),
             "train_to": train_df["date"].max().strftime("%Y-%m-%d"),
             "test_from": test_df["date"].min().strftime("%Y-%m-%d"),
@@ -274,10 +290,15 @@ def input_ranges(df: pd.DataFrame) -> dict:
     def r(col):
         q = df[col].quantile([0.01, 0.05, 0.5, 0.95, 0.99])
         return {
-            "min": float(df[col].min()), "max": float(df[col].max()),
-            "p1": float(q[0.01]), "p5": float(q[0.05]), "p50": float(q[0.5]),
-            "p95": float(q[0.95]), "p99": float(q[0.99]),
+            "min": float(df[col].min()),
+            "max": float(df[col].max()),
+            "p1": float(q[0.01]),
+            "p5": float(q[0.05]),
+            "p50": float(q[0.5]),
+            "p95": float(q[0.95]),
+            "p99": float(q[0.99]),
         }
+
     return {"hour": {"min": 0, "max": 23}, "TEMP": r("TEMP"), "Iws": r("Iws")}
 
 
@@ -297,9 +318,11 @@ def main() -> int:
     out = {
         "source": {
             "dataset": "Beijing PM2.5 Data · UCI Machine Learning Repository",
-            "author": "Song Chen", "license": "CC BY 4.0",
+            "author": "Song Chen",
+            "license": "CC BY 4.0",
             "file": CSV_NAME,
-            "rows_raw": n_raw, "rows_clean": len(df),
+            "rows_raw": n_raw,
+            "rows_clean": len(df),
             "rows_dropped": n_raw - len(df),
             "from": df["date"].min().strftime("%Y-%m-%d"),
             "to": df["date"].max().strftime("%Y-%m-%d"),
@@ -311,8 +334,8 @@ def main() -> int:
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     js = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
-    (OUT_DIR / "model.json").write_text(js, encoding="utf-8")
-    (OUT_DIR / "model.js").write_text(f"window.AG_DATA = {js};\n", encoding="utf-8")
+    (OUT_DIR / "model.json").write_text(js, encoding="utf-8", newline="\n")
+    (OUT_DIR / "model.js").write_text(f"window.AG_DATA = {js};\n", encoding="utf-8", newline="\n")
 
     m, h = mdl["metrics"], pats["headlines"]
     print("\n================ RESUMEN ================")
@@ -320,11 +343,16 @@ def main() -> int:
     print(f"MAE baseline media        : {m['mae_baseline_mean']}")
     print(f"MAE baseline media/hora   : {m['mae_baseline_hour']}")
     print(f"Importancias              : {mdl['importances']}")
-    print(f"Calma (Iws<5) vs viento (Iws≥50): {h['calm_mean']} vs {h['windy_mean']} "
-          f"(×{h['calm_vs_windy_ratio']})")
-    print(f"Hora pico {h['peak_hour']}h = {h['peak_hour_mean']} · "
-          f"hora mínima {h['low_hour']}h = {h['low_hour_mean']}")
-    print(f"→ exportado en {OUT_DIR.relative_to(ROOT)}/model.json y model.js")
+    print(
+        f"Calma (Iws<5) vs viento (Iws≥50): {h['calm_mean']} vs {h['windy_mean']} "
+        f"(×{h['calm_vs_windy_ratio']})"
+    )
+    print(
+        f"Hora pico {h['peak_hour']}h = {h['peak_hour_mean']} · "
+        f"hora mínima {h['low_hour']}h = {h['low_hour_mean']}"
+    )
+    shown = OUT_DIR.relative_to(ROOT) if OUT_DIR.is_relative_to(ROOT) else OUT_DIR
+    print(f"→ exportado en {shown}/model.json y model.js")
     return 0
 
 
