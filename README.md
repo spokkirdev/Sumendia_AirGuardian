@@ -130,6 +130,7 @@ Al cerrar un panel con su botón, el ratón vuelve a quedar capturado sin un cli
 
 ```
 air-guardian/
+├── EXPLICACION.md           # manual de arquitectura: cómo está construido todo y por qué
 ├── pyproject.toml · uv.lock · .python-version
 ├── analysis/analyze.py      # limpieza, patrones, modelo, MAE y exportación
 ├── serve.py                 # servidor local (--port, --no-browser, --lan)
