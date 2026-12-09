@@ -1,0 +1,215 @@
+# Air Guardian
+
+**Una ciudad interactiva que hace visible la contaminación.**
+
+Air Guardian responde a una pregunta: *¿cómo variaría el nivel estimado de PM2.5 en Pekín al cambiar la hora y las condiciones meteorológicas?*
+
+La experiencia tiene dos partes:
+
+1. **El Observador del Aire.** Una portada de periódico con los patrones encontrados en el análisis de 41.757 horas de datos (2010–2014).
+2. **El laboratorio.** Un laboratorio 3D low poly en primera persona con un gran ventanal a Pekín. Tres objetos brillantes controlan el modelo: un **reloj de 24 h** (hora), un **termómetro** (temperatura) y un **acumulador eólico** (viento acumulado, Iws). La bruma, el color del cielo, las partículas en suspensión y la visibilidad de la ciudad y de las montañas dependen de la estimación del modelo. No son un efecto decorativo.
+
+En la sala también hay una **corchera** con gráficas que se redibujan en directo, un **holo-árbol** que muestra el camino que recorre el árbol de decisión, un letrero LED con la estimación, misiones y un contador de "microclimas" (hojas del árbol) descubiertos. El fondo del laboratorio tiene mobiliario low poly (islas de trabajo con microscopios, un puesto de análisis cuyos monitores muestran la estimación en directo, campana extractora, estantería, pizarra con el resumen del modelo, servidores y nevera de muestras). La luz que entra por el ventanal toma el color del cielo, así que el interior también se apaga y se tiñe con la bruma.
+
+Desde el periódico se elige cómo entrar:
+
+- **Experiencia inmersiva:** primera persona libre con teclado y ratón.
+- **Experiencia guiada:** sin teclado. Cada objeto aparece centrado y con la silueta resaltada, junto a su tarjeta de ajuste. Dos flechas fijas a los lados llevan al objeto anterior o siguiente, y un botón abajo a la izquierda vuelve en cualquier momento al ventanal para mirar la ciudad.
+
+Un botón abajo a la derecha cambia de un modo a otro en cualquier momento.
+
+### El botón rojo: simulación de crisis
+
+Junto al ventanal, en la pared derecha, hay una consola con un **botón rojo** bajo una tapa de seguridad. Al pulsarlo empieza un episodio de contaminación extrema:
+
+1. **Alarma.** Suenan sirenas (sintetizadas con Web Audio, con botón para silenciarlas), las luces del techo y unas balizas giratorias tiñen la sala de rojo, la cámara tiembla y una bruma se cuela en la sala. Desde cualquier modo, la cámara va sola al ventanal.
+2. **La ciudad en alerta.** El modelo recibe la noche de invierno en calma que considera más turbia (22 h, −4 °C, Iws 0,9 → 184 µg/m³, su peor hoja). El cielo se enrojece, las ventanas parpadean en rojo, hay balizas en las azoteas, vehículos de emergencia, reflectores que barren el cielo y un cartel holográfico con la estimación. Un aviso arriba muestra la estimación, el progreso hacia el objetivo y las personas con síntomas.
+3. **Decisiones.** El jugador mueve una palanca cada vez (hora, temperatura o viento) y la aplica. El aviso de efecto tiene más o menos énfasis según el cambio: «¡Gran mejora!» en verde, «Empeora» en rojo con temblor, o «Sin efecto» cuando el cambio no cruza ningún umbral del árbol. La ciudad, la sirena y el número de vehículos de emergencia siguen a la nueva estimación. Repite hasta bajar de 55,4 µg/m³ (fin de la banda «Elevado»).
+4. **Celebración.** Confeti, fuegos artificiales sobre la ciudad, reflectores y luces de colores en la sala.
+5. **Informe.** Duración, decisiones, estimación inicial y final, personas afectadas, casos evitados en 24 h, tres gráficas (PM2.5 durante la crisis, personas afectadas frente a no actuar y efecto de cada decisión) y una tabla. Después se puede repetir la simulación o volver a explorar en modo inmersivo o guiado.
+
+El indicador de personas con síntomas es **ilustrativo**: 10 personas por hora por cada µg/m³ por encima de 35,4. Da escala humana a cada decisión, pero no es un modelo sanitario ni una alerta real. Completar la simulación cumple la misión «Gestor de crisis».
+
+---
+
+## Cómo arrancarlo desde cero
+
+### 1. Requisitos
+
+- [uv](https://docs.astral.sh/uv/) (gestiona Python y las dependencias; no hace falta tener Python instalado).
+- Un navegador moderno con WebGL (Chrome, Edge, Firefox o Safari recientes).
+
+Instalar uv si no lo tienes:
+
+```bash
+# macOS / Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+# Windows (PowerShell)
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+### 2. Instalar dependencias
+
+Desde la carpeta del proyecto:
+
+```bash
+uv sync
+```
+
+uv lee `.python-version` (3.12), descarga ese Python si hace falta y crea `.venv` con las versiones exactas de `uv.lock`.
+
+### 3. Ejecutar el análisis y exportar el modelo
+
+```bash
+uv run analysis/analyze.py
+```
+
+Este paso:
+
+- usa el CSV de `data/PRSA_data_2010.1.1-2014.12.31.csv` (si no existe, lo descarga de UCI o de un espejo);
+- elimina las filas con `pm2.5` vacío;
+- calcula los patrones;
+- entrena el árbol y mide el MAE;
+- escribe `web/data/model.json` y `web/data/model.js`, los archivos que lee la web.
+
+El repositorio ya incluye esos archivos generados, así que la web funciona aunque te saltes este paso.
+
+### 4. Abrir la aplicación
+
+```bash
+uv run serve.py
+```
+
+Se abre `http://localhost:8000` en el navegador. Para usar otro puerto: `uv run serve.py --port 9000`.
+
+> Hace falta un servidor local porque la web usa módulos de JavaScript, que los navegadores no cargan con `file://`. Cualquier servidor estático vale, por ejemplo `uv run python -m http.server -d web 8000`.
+
+La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier hosting estático (GitHub Pages, Netlify, un bucket…). Three.js va incluido en `web/vendor/`, así que no depende de CDNs. Las fuentes se cargan de Google Fonts y, sin conexión, se usan las del sistema.
+
+### Controles
+
+**Experiencia inmersiva**
+
+| Acción | Teclado y ratón | Tableta |
+|---|---|---|
+| Tomar el control | Clic en la escena (el ratón queda capturado; `Esc` lo suelta) | — |
+| Mirar | Mover el ratón (o arrastrar con el ratón suelto) | Arrastrar |
+| Moverse | `W` `A` `S` `D` o flechas (`Shift` para correr) | Botones "Ir a" |
+| Usar un objeto | Apuntar y clic (o `E`) | Tocar el objeto |
+| Ajuste rápido | Rueda del ratón mientras apuntas al objeto | — |
+| Simulación de crisis | Clic en el botón rojo (o "Ir a → Botón rojo") | Tocar el botón rojo |
+
+Al cerrar un panel con su botón, el ratón vuelve a quedar capturado sin un clic extra. Los tres parámetros también se pueden cambiar desde la barra inferior, y el panel de ajuste incluye escenarios rápidos.
+
+**Experiencia guiada**
+
+| Acción | Ratón o tableta | Teclado |
+|---|---|---|
+| Objeto anterior / siguiente | Flechas a los lados de la pantalla | `←` `→` |
+| Volver al ventanal | Botón "Ventanal" (abajo a la izquierda) | — |
+| Ajustar el parámetro | Deslizador y escenarios de la tarjeta inferior | — |
+| Mirar alrededor | Arrastrar | — |
+| Pasar a modo libre | Botón de abajo a la derecha | — |
+| Simulación de crisis | Parada "Botón rojo" → "Iniciar la simulación" | — |
+
+---
+
+## Estructura
+
+```
+air-guardian/
+├── pyproject.toml · uv.lock · .python-version
+├── analysis/analyze.py      # limpieza, patrones, modelo, MAE y exportación
+├── serve.py                 # servidor local
+├── data/PRSA_data_2010.1.1-2014.12.31.csv
+└── web/
+    ├── index.html · css/style.css
+    ├── data/model.json      # árbol + agregados (generado)
+    ├── data/model.js        # lo mismo, cargable sin fetch (generado)
+    ├── js/model.js          # recorre el árbol igual que scikit-learn
+    ├── js/newspaper.js      # portada con gráficos SVG
+    ├── js/city.js           # Pekín low poly y atmósfera
+    ├── js/lab.js            # laboratorio, mobiliario, luces y objetos interactivos
+    ├── js/boards.js         # corchera, holo-árbol, LED, esferas, monitores, pizarra
+    ├── js/fx.js             # silueta luminosa del objeto destacado
+    ├── js/crisis.js         # simulación de crisis del botón rojo (alarma, decisiones, fiesta, informe)
+    ├── js/main.js           # modos inmersivo y guiado, controles, HUD, misiones
+    └── vendor/three/        # three.js r186 (MIT)
+```
+
+---
+
+## Hallazgo principal: el viento barre Pekín
+
+Con el viento acumulado en calma (**Iws < 5**), el PM2.5 medio es **120,9 µg/m³**. Con **Iws ≥ 50** baja a **41,1 µg/m³**, unas **2,9 veces menos**. La caída es escalonada y constante: 129 → 107 → 103 → 89 → 77 → 64 → 35 → 23 µg/m³ al pasar de Iws 0–2 a Iws > 160. Iws es la variable que más pesa en el modelo (72 % de la importancia).
+
+Otros patrones que recoge la portada:
+
+- **Hora:** el pico medio está a la **1 h (113,7)** y el valle a las **15 h (85,5)**. La noche es más turbia que la tarde en las cuatro estaciones.
+- **Mes:** febrero (125,7) y octubre (120,4) son los meses peores; agosto (80,0), el mejor.
+- **Dirección del viento:** con viento en calma o variable (`cv`) la media es 126,2, frente a 70,1 con viento del noroeste.
+- **Temperatura:** sola, apenas correlaciona (Spearman ρ = 0,01). El máximo está entre −5 y 0 °C (119,5) y el aire mejora por encima de 30 °C. En el árbol aporta un 20 % de la importancia, combinada con el viento.
+- **Récord:** 994 µg/m³ el 23 de enero de 2012 a la 1 h. El 21,5 % de las horas supera 150 µg/m³.
+
+## Técnica y error
+
+- **Modelo:** `DecisionTreeRegressor(max_depth=5, random_state=42)` de scikit-learn con `hour`, `TEMP` e `Iws`. Tiene 32 hojas ("microclimas").
+- **Validación:** orden cronológico. Entrena con el 80 % más antiguo (33.405 h, 2 ene 2010 a 14 ene 2014) y evalúa con el 20 % final (8.352 h, 14 ene a 31 dic 2014).
+- **Error en la prueba:**
+
+| Estimador | MAE (µg/m³) |
+|---|---|
+| **Árbol de decisión (depth 5)** | **64,2** |
+| Predecir siempre la media | 69,5 |
+| Media por hora del día | 69,4 |
+| Predecir siempre la mediana | 65,7 |
+
+R² = 0,15. El árbol mejora un 7,6 % a la media, pero el error sigue siendo alto: capta tendencias, no episodios. Por tramos de valor real, el MAE es 26 µg/m³ entre 75 y 150, y 131 µg/m³ por encima de 150.
+
+- **En la web:** el árbol se exporta como lista de nodos (variable, umbral, hijos y valor) y se recorre en JavaScript con la misma regla que scikit-learn (`x <= umbral` → izquierda). La estimación de la web coincide exactamente con la de Python. El HUD muestra siempre el margen ± MAE.
+- **Entradas plausibles:** la interfaz señala el rango habitual (percentiles 5–95) de cada variable. Hora: 0–23. Temperatura: −7 a 30 °C (registrado: −19 a 42). Iws: 0,9 a 114 (registrado: 0,45 a 565), en escala logarítmica. Si se sale del 1–99 %, avisa de que el modelo extrapola.
+
+### Cómo se traduce la estimación en la ciudad
+
+Un único valor `smog = ((PM2.5 − 15) / 170)^0,9`, entre 0 y 1, controla:
+
+- la densidad de la niebla exponencial, que es la visibilidad: con aire limpio se ven las montañas del fondo y con valores altos desaparecen;
+- el color del cielo y del horizonte, de azul a ocre y marrón;
+- la intensidad y el tono del sol;
+- la cantidad, el tamaño y la opacidad de las partículas en suspensión;
+- las capas de bruma sobre la ciudad;
+- el letrero LED, los monitores del laboratorio y el color de banda del HUD;
+- la luz que entra por el ventanal al laboratorio (toma el color del horizonte y se atenúa con la bruma y con la noche);
+- durante la simulación de crisis, además: la gravedad de la alerta (rojo del cielo, ventanas y luces de la sala), el volumen y el ritmo de la sirena, el número de vehículos de emergencia, la bruma dentro de la sala, el cartel de la ciudad y las personas con síntomas.
+
+La hora mueve el sol, la noche y las luces de la ciudad. El viento mueve la deriva de las partículas, la turbina y el depósito del acumulador. Las bandas de color usan los cortes de la EPA para PM2.5 solo como escala de referencia, no como alerta sanitaria.
+
+## Limitaciones
+
+- **Poder predictivo bajo.** Con tres variables, el árbol explica el 15 % de la varianza. Faltan factores clave como el punto de rocío, la presión, la dirección del viento, la lluvia, la estación o la persistencia de la contaminación de la hora anterior.
+- **Árbol escalonado.** Con 32 hojas, la estimación salta por escalones. Algunos cambios de un parámetro no mueven nada y otros mueven mucho. La corchera lo enseña a propósito.
+- **Iws es acumulado.** Mide cuánto tiempo y con qué fuerza ha soplado el viento en la misma dirección, no la velocidad instantánea. Se reinicia al cambiar la dirección. Las combinaciones que propone la interfaz no son necesariamente físicas.
+- **Combinaciones poco observadas.** Algunas combinaciones, como 38 °C a las 3 h con Iws 300, apenas existen en los datos. La estimación sigue siendo la de la hoja del árbol, sin más información.
+- **Datos de una sola estación** (Embajada de EE. UU. en Pekín) entre 2010 y 2014. No es representativo de toda la ciudad ni de hoy.
+- **Simulación, no pronóstico.** No es una predicción ambiental ni una alerta sanitaria. La ciudad es esquemática, no un mapa real.
+- **Indicador de personas afectadas (simulación de crisis):** es un recurso narrativo lineal sobre la estimación, no una relación epidemiológica.
+- **Rendimiento:** la escena 3D necesita WebGL. En equipos muy modestos puede ir lenta.
+
+## Herramientas de IA usadas
+
+- **Claude (Anthropic) en Claude Code**, modelo Claude Opus 5.5: generación del script de análisis, del modelo exportado, del frontend en Three.js (laboratorio, ciudad, corchera, periódico), de los estilos y de este README, a partir de nuestras especificaciones de experiencia (periódico inicial, laboratorio en primera persona, objetos que simulan parámetros, corchera en vivo, gamificación).
+- La IA también hizo capturas automáticas en un navegador sin interfaz para revisar la composición, la iluminación y la legibilidad, e iterar sobre ellas.
+- *[Completad aquí cualquier otra herramienta que hayáis usado y cómo revisasteis lo generado.]*
+
+## Reparto del trabajo
+
+| Persona | Responsabilidades |
+|---|---|
+| *Asier* | *[completar]* |
+| *Alicia* | *[completar]* |
+
+## Créditos y licencias
+
+- Datos: Song Chen, *Beijing PM2.5 Data*, UCI Machine Learning Repository, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). DOI 10.24432/C5JS49.
+- [three.js](https://threejs.org) r186, licencia MIT (`web/vendor/three/LICENSE`).
+- Fuentes: Google Fonts (Libre Franklin, Playfair Display, Source Serif 4, UnifrakturMaguntia, Caveat), licencia OFL.

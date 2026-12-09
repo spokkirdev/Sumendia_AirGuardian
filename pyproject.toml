@@ -1,0 +1,11 @@
+[project]
+name = "air-guardian"
+version = "0.1.0"
+description = "Air Guardian: laboratorio 3D que hace visible la estimación de PM2.5 en Pekín"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.9.1",
+]
