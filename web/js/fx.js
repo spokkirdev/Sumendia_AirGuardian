@@ -54,10 +54,12 @@ export class SilhouettePass extends Pass {
     this.enabled = this.selected.length > 0;
   }
 
+  /** scale: resolución de la máscara respecto a la imagen (0,5 en calidad media: 4 veces menos píxeles). */
   setSize(w, h) {
-    this.maskRT.setSize(w, h);
-    this.uniforms.texel.value.set(1 / w, 1 / h);
-    this.uniforms.thick.value = Math.max(2.5, h / 300);
+    const s = this.scale || 1, mw = Math.max(1, Math.round(w * s)), mh = Math.max(1, Math.round(h * s));
+    this.maskRT.setSize(mw, mh);
+    this.uniforms.texel.value.set(1 / mw, 1 / mh);
+    this.uniforms.thick.value = Math.max(1.5, (Math.max(2.5, h / 300)) * s);
   }
 
   render(renderer, writeBuffer, readBuffer) {

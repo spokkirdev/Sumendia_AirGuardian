@@ -2,17 +2,25 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Air Guardian">
+<link rel="manifest" href="manifest.webmanifest">
 <title>Air Guardian</title>
 <meta name="claude:search" content="Air Guardian es un laboratorio 3D low poly en primera persona para explorar cómo cambia la concentración estimada de PM2.5 en Pekín según la hora, la temperatura y el viento acumulado. Empieza con un periódico que resume el análisis de datos y continúa en un laboratorio con reloj, termómetro, acumulador de viento, corchera de gráficas y un ventanal a una ciudad cuya bruma refleja la estimación de un árbol de decisión.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%23f3b23a%22/%3E%3Cpath d=%22M6 14h14a4 4 0 1 0-4-4M6 20h18a4 4 0 1 1-4 4%22 stroke=%22%23171512%22 stroke-width=%223%22 fill=%22none%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Libre+Franklin:wght@400;600;800&family=Caveat:wght@600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
+<link rel="modulepreload" href="vendor/three/build/three.min.js">
 <script type="importmap">
 { "imports": {
-  "three": "./vendor/three/build/three.module.js",
+  "three": "./vendor/three/build/three.min.js",
   "three/addons/": "./vendor/three/examples/jsm/"
 } }
 </script>
@@ -46,7 +54,7 @@
   </section>
 
   <nav class="hud-travel" aria-label="Ir a">
-    <span>Ir a</span>
+    <button id="travelToggle" class="ht-toggle" aria-expanded="false">Ir a</button>
     <button data-go="window">Ventanal</button>
     <button data-go="hour">Reloj</button>
     <button data-go="temp">Termómetro</button>
@@ -56,6 +64,24 @@
     <button data-go="alarm" class="danger">Botón rojo</button>
     <button data-go="paper" class="ghost">Periódico</button>
   </nav>
+
+  <!-- joystick táctil (modo inmersivo en pantallas táctiles) -->
+  <div id="stick" aria-hidden="true"><i></i></div>
+
+  <!-- calidad gráfica -->
+  <button id="qualityBtn" class="q-btn" aria-expanded="false" aria-controls="qualityMenu" aria-label="Calidad gráfica" title="Calidad gráfica">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+  </button>
+  <div id="qualityMenu" hidden role="dialog" aria-label="Calidad gráfica">
+    <b>Calidad gráfica</b>
+    <div class="q-opts" role="radiogroup">
+      <button role="radio" data-q="auto"><span>Automática</span><small>Se adapta a tu equipo en marcha</small></button>
+      <button role="radio" data-q="high"><span>Alta</span><small>Brillo, silueta y todas las partículas</small></button>
+      <button role="radio" data-q="medium"><span>Media</span><small>Menos resolución, partículas y desenfoques</small></button>
+      <button role="radio" data-q="low"><span>Baja</span><small>Máxima fluidez en equipos modestos</small></button>
+    </div>
+    <p id="qualityNow"></p>
+  </div>
 
   <div id="crosshair"></div>
   <div id="prompt" hidden></div>
@@ -279,7 +305,7 @@
         <p>Entre en el laboratorio, mueva el reloj, el termómetro y el acumulador de viento, y mire cómo cambia Pekín al otro lado del ventanal.</p>
         <button class="cta" data-mode="free">Experiencia inmersiva →</button>
         <button class="cta alt" data-mode="guided">Experiencia guiada →</button>
-        <small>La inmersiva se juega con teclado y ratón. La guiada solo necesita clics y funciona también en tableta.</small>
+        <small data-touch="La inmersiva se juega con un joystick en pantalla. La guiada solo necesita toques.">La inmersiva se juega con teclado y ratón. La guiada solo necesita clics y funciona también en tableta.</small>
       </article>
     </section>
     <footer class="credits">Datos: Song Chen · Beijing PM2.5 · UCI Machine Learning Repository · CC BY 4.0. Simulación exploratoria: no es un pronóstico ambiental ni una alerta sanitaria.</footer>
@@ -290,12 +316,12 @@
 <div id="modePick">
   <button class="mode-btn immersive" data-mode="free">
     <span class="mb-ico" aria-hidden="true"><svg viewBox="0 0 48 48"><rect x="17" y="6" width="14" height="12" rx="3"/><rect x="4" y="22" width="12" height="12" rx="3"/><rect x="18" y="22" width="12" height="12" rx="3"/><rect x="32" y="22" width="12" height="12" rx="3"/><path d="M24 9v6M21 12l3-3 3 3"/></svg></span>
-    <span class="mb-txt"><b>Experiencia inmersiva</b><small>Entra en el laboratorio y muévete con libertad en primera persona, con teclado y ratón.</small></span>
+    <span class="mb-txt"><b>Experiencia inmersiva</b><small data-touch="Entra en el laboratorio y muévete con libertad en primera persona: joystick para caminar y arrastrar para mirar.">Entra en el laboratorio y muévete con libertad en primera persona, con teclado y ratón.</small></span>
     <span class="mb-go">Entrar →</span>
   </button>
   <button class="mode-btn guided" data-mode="guided">
     <span class="mb-ico" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="9"/><path d="M10 16l-6 8 6 8M38 16l6 8-6 8"/></svg></span>
-    <span class="mb-txt"><b>Experiencia guiada</b><small>Recorre los objetos uno a uno con dos flechas. Sin teclado: basta con hacer clic.</small></span>
+    <span class="mb-txt"><b>Experiencia guiada</b><small data-touch="Recorre los objetos uno a uno con dos flechas. Basta con tocar la pantalla.">Recorre los objetos uno a uno con dos flechas. Sin teclado: basta con hacer clic.</small></span>
     <span class="mb-go">Empezar →</span>
   </button>
 </div>

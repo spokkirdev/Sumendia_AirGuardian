@@ -8,11 +8,12 @@ import {
   makeClockFace, makeThermoScale, thermoY, makeGauge, makeLed, makeCorkboard, makeHoloTree,
   makeMonitor, makeWhiteboard, makePoster, makeExitSign, makeHazard, makeAlarmPlate,
 } from './boards.js';
+import { lit } from './quality.js';
 
 export const ROOM = { x0: -9, x1: 9, z0: -6, z1: 7, h: 4.6 };
 
 // Materiales únicos para lo interactivo (se animan por separado)…
-const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.05, flatShading: true, ...o });
+const std = (color, o = {}) => lit({ color, roughness: 0.75, metalness: 0.05, flatShading: true, ...o });
 // …y materiales compartidos para lo estático: mismo color → mismo material → una sola malla al hornear.
 const MATS = new Map();
 function mat(color, o = {}) {
@@ -123,7 +124,7 @@ export function buildLab(scene) {
   };
 
   // ================================================================ sala
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.5, metalness: 0.05 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), lit({ map: floorTexture(), roughness: 0.5, metalness: 0.05 }));
   floor.position.set(0, 0, (z0 + z1) / 2); lab.add(floor);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2), mat('#d3dadf', { emissive: '#3a4148', emissiveIntensity: 1 }));
   ceil.position.set(0, h, (z0 + z1) / 2); ST.add(ceil);
@@ -390,7 +391,7 @@ export function buildLab(scene) {
   // --- Pizarra blanca con el resumen del modelo (cifras de DATA)
   const wb = place(ST, 3.4, z1 - 0.04, Math.PI);
   box(wb, '#c8d2da', 3.12, 1.52, 0.05, 0, 2.0, 0);
-  const wbFace = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.4), new THREE.MeshStandardMaterial({ map: makeWhiteboard(), roughness: 0.45 }));
+  const wbFace = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.4), lit({ map: makeWhiteboard(), roughness: 0.45 }));
   wbFace.position.set(0, 2.0, 0.03); wb.add(wbFace);
   box(wb, '#c8d2da', 1.6, 0.04, 0.1, 0, 1.22, 0.05);
   for (const [i, col] of ['#1f5fa8', '#c0392b', '#2b8a8a'].entries()) box(wb, col, 0.14, 0.03, 0.03, -0.4 + i * 0.2, 1.255, 0.06);
@@ -420,7 +421,7 @@ export function buildLab(scene) {
   shadow(x1 - 0.5, 6.3, 1.3, 1.3);
 
   // --- Pared izquierda, entre el reloj y el holo-árbol: póster, extintor y botiquín
-  const poster = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.98), new THREE.MeshStandardMaterial({ map: makePoster(), roughness: 0.8 }));
+  const poster = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.98), lit({ map: makePoster(), roughness: 0.8 }));
   poster.position.set(x0 + 0.045, 2.3, -0.1); poster.rotation.y = Math.PI / 2; ST.add(poster);
   box(ST, C.dark, 0.02, 1.04, 1.46, x0 + 0.02, 2.3, -0.1);
   const ext = place(ST, x0 + 0.25, 0.7);
@@ -446,7 +447,7 @@ export function buildLab(scene) {
 
   // ================================================================ objetos interactivos
   const interact = []; // { id, group, meshes, anchor, ring, light, glowMats, color }
-  const glowMat = (color) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.6, flatShading: true, roughness: 0.4 });
+  const glowMat = (color) => lit({ color, emissive: color, emissiveIntensity: 0.6, flatShading: true, roughness: 0.4 });
 
   // lightPos/lightK: posición e intensidad relativa de la luz de acento (las de pared van más
   // separadas y más suaves para no quemar la textura con un punto de brillo)
@@ -488,9 +489,9 @@ export function buildLab(scene) {
   // ---------------- TERMÓMETRO (junto al ventanal, izquierda)
   const thermo = new THREE.Group();
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.3, 8), std('#2f4858')); base.position.y = 0.15; thermo.add(base);
-  const board = new THREE.Mesh(new THREE.BoxGeometry(0.62, 2.6, 0.08), new THREE.MeshStandardMaterial({ map: makeThermoScale(), roughness: 0.7 }));
+  const board = new THREE.Mesh(new THREE.BoxGeometry(0.62, 2.6, 0.08), lit({ map: makeThermoScale(), roughness: 0.7 }));
   board.position.set(0, 1.85, -0.12); thermo.add(board);
-  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.5, 14), new THREE.MeshStandardMaterial({ color: '#dff3ff', transparent: true, opacity: 0.35, roughness: 0.1 }));
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.5, 14), lit({ color: '#dff3ff', transparent: true, opacity: 0.35, roughness: 0.1 }));
   tube.position.set(0, 1.85, 0.02); thermo.add(tube);
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), Object.assign(glowMat('#ff4d4d'), { userData: { glow: true } }));
   bulb.position.set(0, 0.55, 0.02); thermo.add(bulb);
@@ -512,10 +513,10 @@ export function buildLab(scene) {
   gbox.position.set(0, 0.95, 0.75); gface.position.set(0, 0.95, 0.845);
   acc.add(gbox, gface);
   const tankH = 1.9, tankR = 0.62;
-  const tankGlass = new THREE.Mesh(new THREE.CylinderGeometry(tankR, tankR, tankH, 20, 1, true), new THREE.MeshStandardMaterial({ color: '#bfe6ff', transparent: true, opacity: 0.22, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false }));
+  const tankGlass = new THREE.Mesh(new THREE.CylinderGeometry(tankR, tankR, tankH, 20, 1, true), lit({ color: '#bfe6ff', transparent: true, opacity: 0.22, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false }));
   tankGlass.position.y = 0.5 + tankH / 2; acc.add(tankGlass);
   for (const yy of [0.5, 0.5 + tankH]) { const r = new THREE.Mesh(new THREE.TorusGeometry(tankR, 0.06, 6, 24).rotateX(Math.PI / 2), std('#c8d2da', { metalness: 0.7, roughness: 0.3 })); r.position.y = yy; acc.add(r); }
-  const fillM = new THREE.MeshStandardMaterial({ color: '#3fb6ff', emissive: '#2a9dff', emissiveIntensity: 0.9, transparent: true, opacity: 0.75, flatShading: true, userData: { glow: true } });
+  const fillM = lit({ color: '#3fb6ff', emissive: '#2a9dff', emissiveIntensity: 0.9, transparent: true, opacity: 0.75, flatShading: true, userData: { glow: true } });
   const fill = new THREE.Mesh(new THREE.CylinderGeometry(tankR - 0.05, tankR - 0.05, 1, 20).translate(0, 0.5, 0), fillM);
   fill.position.y = 0.52; acc.add(fill);
   const swirl = new THREE.Group();
@@ -549,7 +550,7 @@ export function buildLab(scene) {
   const cork = makeCorkboard();
   const corkG = new THREE.Group();
   const corkFrame = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.6, 0.1), std('#6b4a2b'));
-  const corkFace = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 3.38), new THREE.MeshStandardMaterial({ map: cork.texture, roughness: 0.9 }));
+  const corkFace = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 3.38), lit({ map: cork.texture, roughness: 0.9 }));
   corkFace.position.z = 0.06;
   corkG.add(corkFrame, corkFace);
   corkG.position.set(x1 - 0.08, 2.35, 1.4); corkG.rotation.y = -Math.PI / 2;
@@ -577,7 +578,7 @@ export function buildLab(scene) {
   nx.fillStyle = '#171512'; nx.font = '700 22px serif'; nx.fillText('El Observador del Aire', 14, 30); nx.fillRect(14, 40, 228, 3);
   for (let i = 0; i < 9; i++) nx.fillRect(14 + (i % 3) * 78, 56 + Math.floor(i / 3) * 40, 66, 4 + (i % 2) * 20);
   const ntex = new THREE.CanvasTexture(npc); ntex.colorSpace = THREE.SRGBColorSpace;
-  const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.55), new THREE.MeshStandardMaterial({ map: ntex, emissive: '#ffffff', emissiveMap: ntex, emissiveIntensity: 0.08 }));
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.55), lit({ map: ntex, emissive: '#ffffff', emissiveMap: ntex, emissiveIntensity: 0.08 }));
   paper.position.set(0, 1.16, 0.02); paper.rotation.x = -1.07;
   stand.add(paper);
   stand.position.set(0, 0, 5.55); stand.rotation.y = Math.PI;
@@ -620,9 +621,9 @@ export function buildLab(scene) {
   const alarmG = new THREE.Group();
   const darkA = std('#1c242b');
   const plA = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 0.68), darkA); plA.position.y = 0.04; alarmG.add(plA);
-  const column = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 0.5), new THREE.MeshStandardMaterial({ map: makeHazard(), roughness: 0.7 }));
+  const column = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 0.5), lit({ map: makeHazard(), roughness: 0.7 }));
   column.position.y = 0.58; alarmG.add(column);
-  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.156), new THREE.MeshStandardMaterial({ map: makeAlarmPlate(), roughness: 0.5 }));
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.156), lit({ map: makeAlarmPlate(), roughness: 0.5 }));
   plate.position.set(0, 0.86, 0.252); alarmG.add(plate);
   const deck = new THREE.Group(); deck.position.set(0, 1.12, 0); deck.rotation.x = 0.38; alarmG.add(deck);
   deck.add(new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.07, 0.6), darkA));
@@ -635,7 +636,7 @@ export function buildLab(scene) {
   capTop.position.y = 0.03; btnCap.add(capTop);
   // tapa de seguridad transparente con bisagra trasera
   const safetyLid = new THREE.Group(); safetyLid.position.set(0, 0.04, -0.24); deck.add(safetyLid);
-  const lidBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.46), new THREE.MeshStandardMaterial({ color: '#ffd9d9', transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false }));
+  const lidBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.46), lit({ color: '#ffd9d9', transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false }));
   lidBox.position.set(0, 0.1, 0.235); safetyLid.add(lidBox);
   const lidEdge = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.025, 0.025), std('#f3b23a')); lidEdge.position.set(0, 0.2, 0.46); safetyLid.add(lidEdge);
   const poleA = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 1.25, 6), chrome); poleA.position.set(0, 1.72, -0.2); alarmG.add(poleA);

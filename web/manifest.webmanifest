@@ -1,0 +1,16 @@
+{
+  "name": "Air Guardian",
+  "short_name": "Air Guardian",
+  "description": "Una ciudad interactiva que hace visible la contaminación: PM2.5 en Pekín según la hora, la temperatura y el viento.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0f14",
+  "theme_color": "#0b0f14",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

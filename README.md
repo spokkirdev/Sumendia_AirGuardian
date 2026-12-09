@@ -82,11 +82,21 @@ El repositorio ya incluye esos archivos generados, así que la web funciona aunq
 uv run serve.py
 ```
 
-Se abre `http://localhost:8000` en el navegador. Para usar otro puerto: `uv run serve.py --port 9000`.
+Se abre `http://localhost:8000` en el navegador. Para usar otro puerto: `uv run serve.py --port 9000`. Para probarla en el móvil o la tableta sin publicar nada: `uv run serve.py --lan` y abrir en el móvil (misma red wifi) la dirección que se muestra en la consola.
 
 > Hace falta un servidor local porque la web usa módulos de JavaScript, que los navegadores no cargan con `file://`. Cualquier servidor estático vale, por ejemplo `uv run python -m http.server -d web 8000`.
 
 La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier hosting estático (GitHub Pages, Netlify, un bucket…). La versión en línea se sirve desde la rama `gh-pages`, que contiene solo `web/`; para actualizarla tras un cambio: `git subtree push --prefix web origin gh-pages`. Three.js va incluido en `web/vendor/`, así que no depende de CDNs. Las fuentes se cargan de Google Fonts y, sin conexión, se usan las del sistema.
+
+### Rendimiento y móvil
+
+La misma web funciona en un ordenador potente, en un portátil modesto y en el móvil, en vertical y en horizontal:
+
+- **Calidad automática.** Al arrancar se elige un nivel (alta, media o baja) según la GPU, la memoria y si es un móvil. Después, un regulador mide los FPS reales: si no llegan, baja primero la resolución interna y luego el nivel; si sobran, la recupera. El botón de ajustes (⚙, junto a las misiones) permite fijar el nivel a mano; la elección se recuerda.
+- **Lo que cambia por nivel.** Alta: resolución completa, brillo (bloom), silueta del objeto destacado, luces de acento y todas las partículas. Media: resolución y brillo reducidos, silueta a media resolución, ~60 % de partículas, sin desenfoques de fondo en la interfaz y como mucho 60 FPS. Baja: sin posprocesado, materiales más simples (Lambert), sin luces de acento, ~30 % de partículas, menos coches y menos capas de bruma. La ciudad sigue reflejando la estimación igual en los tres niveles.
+- **Siempre.** Three.js minificado (725 kB en vez de 2,1 MB), montañas y calles fusionadas (≈50 llamadas de dibujo menos), shaders compilados mientras se lee el periódico, sin dibujar la escena mientras el periódico la tapa, y el HUD y las etiquetas solo tocan el DOM cuando cambia un valor.
+- **Táctil.** En el modo inmersivo aparece un joystick (abajo a la izquierda) para caminar; al fondo, se corre. Se mira arrastrando y se usa un objeto tocándolo. En pantallas pequeñas, las misiones, los ajustes e «Ir a» se pliegan en una columna a la derecha; en horizontal, la tarjeta del modo guiado pasa a ser una hoja lateral y el objeto se encuadra a su izquierda.
+- **Como aplicación.** Incluye un manifiesto web: desde el navegador del móvil o del ordenador se puede «Instalar» o «Añadir a pantalla de inicio» (en la versión publicada o en `localhost`).
 
 ### Controles
 
@@ -96,7 +106,7 @@ La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier h
 |---|---|---|
 | Tomar el control | Clic en la escena (el ratón queda capturado; `Esc` lo suelta) | — |
 | Mirar | Mover el ratón (o arrastrar con el ratón suelto) | Arrastrar |
-| Moverse | `W` `A` `S` `D` o flechas (`Shift` para correr) | Botones "Ir a" |
+| Moverse | `W` `A` `S` `D` o flechas (`Shift` para correr) | Joystick en pantalla (o "Ir a") |
 | Usar un objeto | Apuntar y clic (o `E`) | Tocar el objeto |
 | Ajuste rápido | Rueda del ratón mientras apuntas al objeto | — |
 | Simulación de crisis | Clic en el botón rojo (o "Ir a → Botón rojo") | Tocar el botón rojo |
@@ -122,10 +132,10 @@ Al cerrar un panel con su botón, el ratón vuelve a quedar capturado sin un cli
 air-guardian/
 ├── pyproject.toml · uv.lock · .python-version
 ├── analysis/analyze.py      # limpieza, patrones, modelo, MAE y exportación
-├── serve.py                 # servidor local
+├── serve.py                 # servidor local (--port, --no-browser, --lan)
 ├── data/PRSA_data_2010.1.1-2014.12.31.csv
 └── web/
-    ├── index.html · css/style.css
+    ├── index.html · css/style.css · manifest.webmanifest · icon.svg
     ├── data/model.json      # árbol + agregados (generado)
     ├── data/model.js        # lo mismo, cargable sin fetch (generado)
     ├── js/model.js          # recorre el árbol igual que scikit-learn
@@ -135,8 +145,9 @@ air-guardian/
     ├── js/boards.js         # corchera, holo-árbol, LED, esferas, monitores, pizarra
     ├── js/fx.js             # silueta luminosa del objeto destacado
     ├── js/crisis.js         # simulación de crisis del botón rojo (alarma, decisiones, fiesta, informe)
+    ├── js/quality.js        # calidad gráfica adaptable (detección del equipo y regulador de FPS)
     ├── js/main.js           # modos inmersivo y guiado, controles, HUD, misiones
-    └── vendor/three/        # three.js r186 (MIT)
+    └── vendor/three/        # three.js r186 (MIT); la web carga build/three.min.js
 ```
 
 ---
@@ -195,7 +206,7 @@ La hora mueve el sol, la noche y las luces de la ciudad. El viento mueve la deri
 - **Datos de una sola estación** (Embajada de EE. UU. en Pekín) entre 2010 y 2014. No es representativo de toda la ciudad ni de hoy.
 - **Simulación, no pronóstico.** No es una predicción ambiental ni una alerta sanitaria. La ciudad es esquemática, no un mapa real.
 - **Indicador de personas afectadas (simulación de crisis):** es un recurso narrativo lineal sobre la estimación, no una relación epidemiológica.
-- **Rendimiento:** la escena 3D necesita WebGL. En equipos muy modestos puede ir lenta.
+- **Rendimiento:** la escena 3D necesita WebGL. La calidad se adapta sola, pero en equipos muy antiguos el nivel bajo puede seguir sin llegar a 60 FPS. En el nivel bajo los materiales simplificados se eligen al cargar: si se cambia de nivel a mano, ese detalle se aplica al recargar.
 
 ## Herramientas de IA usadas
 

@@ -10,13 +10,30 @@ import { buildCity } from './city.js';
 import { buildLab, ROOM } from './lab.js';
 import { SilhouettePass } from './fx.js';
 import { createCrisis } from './crisis.js';
+import { Q, PRESETS as QPRESETS, pixelRatio, sampleFrame, onQualityChange, getChoice, setChoice } from './quality.js';
 
 const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 0) => v.toLocaleString('es-ES', { maximumFractionDigits: d, minimumFractionDigits: d });
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const RNG = DATA.ranges;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const isTouch = matchMedia('(pointer: coarse)').matches;
+// Táctil: se decide al arrancar y se actualiza con el último puntero usado (equipos híbridos).
+let isTouch = matchMedia('(pointer: coarse)').matches;
+function applyTouchTexts() {
+  document.querySelectorAll('[data-touch]').forEach((el) => {
+    if (el.dataset.mouse === undefined) el.dataset.mouse = el.textContent;
+    el.textContent = isTouch ? el.dataset.touch : el.dataset.mouse;
+  });
+}
+function setTouch(t) {
+  if (t === isTouch) return;
+  isTouch = t;
+  document.body.classList.toggle('touch', t);
+  applyTouchTexts();
+}
+document.body.classList.toggle('touch', isTouch);
+applyTouchTexts();
+addEventListener('pointerdown', (e) => setTouch(e.pointerType !== 'mouse'), { capture: true, passive: true });
 
 // ================================================================ periódico
 renderNewspaper();
@@ -34,8 +51,10 @@ let inLab = false;
 // ================================================================ render
 const EYE = 1.65;
 const canvas = $('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+// Sin antialias del contexto salvo en calidad baja: con posprocesado se dibuja en un render target
+// (que no lo usa), así que solo gastaría memoria.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.antialias, powerPreference: 'high-performance' });
+renderer.setPixelRatio(pixelRatio());
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.92;
 const scene = new THREE.Scene();
@@ -51,23 +70,37 @@ composer.addPass(new RenderPass(scene, camera));
 const silhouette = new SilhouettePass(scene, camera);
 composer.addPass(silhouette);
 const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.5, 0.45, 0.95);
+// el bloom trabaja a una fracción de la resolución según la calidad (Q.bloomScale)
+const bloomSetSize = bloom.setSize.bind(bloom);
+bloom.setSize = (w, h) => bloomSetSize(Math.max(2, Math.round(w * Q.bloomScale)), Math.max(2, Math.round(h * Q.bloomScale)));
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
-function resize() {
-  const w = innerWidth, h = innerHeight;
+function resize(reframe = true) {
+  const w = innerWidth, h = innerHeight, pr = pixelRatio();
+  renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
-  bloom.resolution.set(w / 2, h / 2);
   camera.aspect = w / h;
   baseFov = w / h < 0.9 ? 80 : 68;
   camera.fov = baseFov;
   camera.updateProjectionMatrix();
-  if (mode === 'guided' && labApi && !tween && !crisis?.active) frameStop(STOPS[gi], true);
+  if (reframe && mode === 'guided' && labApi && !tween && !crisis?.active) frameStop(STOPS[gi], true);
 }
 let city, labApi, crisis;
-addEventListener('resize', resize);
-resize();
+addEventListener('resize', () => resize());
+
+// calidad: se aplica al arrancar y cada vez que cambia (menú o regulador automático)
+function applyQuality() {
+  silhouette.scale = Q.silScale;
+  bloom.enabled = Q.bloom;
+  document.body.classList.toggle('lowfx', !Q.blur);
+  if (labApi) labApi.interact.forEach((it) => { if (it.light) it.light.visible = Q.accent; });
+  resize(false);
+  renderQualityMenu();
+}
+onQualityChange(applyQuality);
+applyQuality();
 
 const fontsReady = Promise.race([
   Promise.all(['700 52px Caveat', '800 40px "Libre Franklin"', '500 20px "Libre Franklin"'].map((f) => document.fonts.load(f))).catch(() => {}),
@@ -93,8 +126,13 @@ const ready = fontsReady.then(() => {
     },
     onEnd: (m) => { if (m) setMode(m); },
   });
+  applyQuality();
   setParams({}, 'init');
-  $('loading').classList.add('done');
+  // compila los shaders mientras se lee el periódico (evita el tirón al entrar)
+  const warmUp = renderer.extensions.has('KHR_parallel_shader_compile')
+    ? renderer.compileAsync(scene, camera).catch(() => {})
+    : new Promise((r) => setTimeout(() => { try { renderer.compile(scene, camera); } catch { /* se compilará al dibujar */ } r(); }, 50));
+  Promise.race([warmUp, new Promise((r) => setTimeout(r, 4000))]).then(() => $('loading').classList.add('done'));
   requestAnimationFrame(loop);
 });
 
@@ -119,6 +157,7 @@ function buildLabels() {
     el.querySelector('b').textContent = LABELS[it.id][0];
     el.querySelector('em').textContent = LABELS[it.id][1];
     host.appendChild(el);
+    el._s = el.querySelector('strong'); el._t = ''; el._o = -1;
     labelEls[it.id] = el;
   }
 }
@@ -443,8 +482,10 @@ function setMode(m, entering = false) {
     if (entering) setTimeout(() => toast('Usa las flechas ◀ ▶ para recorrer los objetos'), 900);
   } else {
     $('panel').hidden = true; panelOpen = null; infoOpen = null;
-    $('missions').classList.remove('collapsed'); $('missionToggle').setAttribute('aria-expanded', 'true');
+    const roomy = innerWidth > 980 && innerHeight > 620; // en pantallas pequeñas las misiones empiezan plegadas
+    $('missions').classList.toggle('collapsed', !roomy); $('missionToggle').setAttribute('aria-expanded', String(roomy));
     tween = null; tYaw = yaw; tPitch = pitch;
+    if (isTouch) setTimeout(() => toast('Joystick para caminar · arrastra para mirar · toca un objeto'), entering ? 900 : 200);
   }
 }
 $('modeBtn').addEventListener('click', () => setMode(mode === 'guided' ? 'free' : 'guided'));
@@ -479,19 +520,26 @@ function guideGoId(id) {
   const i = STOPS.findIndex((s) => s.id === id);
   if (i >= 0) guideGo(i);
 }
-// Centro vertical (en coordenadas de cámara, -1…1) del hueco libre que deja la tarjeta.
-function freeCenterNdc() {
+// Centro (en coordenadas de cámara, -1…1) del hueco libre que deja la tarjeta: encima de ella si
+// está abajo, o a su izquierda si es una hoja lateral (móvil en horizontal).
+function freeArea() {
   const r = $('panel').querySelector('.panel-card').getBoundingClientRect();
-  if (!r.height || r.top <= 0) return 0;
+  if (!r.height) return { x: 0, y: 0 };
+  if (r.left > innerWidth * 0.35 && r.height > innerHeight * 0.55) return { x: clamp(r.left / innerWidth - 1, -0.6, 0), y: 0 };
+  if (r.top <= 0) return { x: 0, y: 0 };
   const centerPx = r.top / 2 + 24;
-  return clamp(1 - (2 * centerPx) / innerHeight, 0, 0.6);
+  return { x: 0, y: clamp(1 - (2 * centerPx) / innerHeight, 0, 0.6) };
 }
 function frameStop(st, instant = false) {
   const to = new THREE.Vector3(...st.pos), at = new THREE.Vector3(...st.at);
   const d = at.clone().sub(to);
-  const ty = Math.atan2(-d.x, -d.z);
+  let ty = Math.atan2(-d.x, -d.z);
   let tp = Math.atan2(d.y, Math.hypot(d.x, d.z));
-  if (mode === 'guided' && !st.flat) tp -= Math.atan(freeCenterNdc() * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  if (mode === 'guided' && !st.flat) {
+    const f = freeArea(), tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    tp -= Math.atan(f.y * tv);
+    ty += Math.atan(f.x * tv * camera.aspect);
+  }
   startTween(to, ty, tp, instant);
 }
 function nearestStop() {
@@ -555,7 +603,8 @@ const SENS_LOCK = 0.0022, SENS_DRAG = 0.0034, SENS_TOUCH = 0.006;
 let drag = null;
 const mouse = new THREE.Vector2(0, 0);
 canvas.addEventListener('pointerdown', (e) => {
-  drag = { x: e.clientX, y: e.clientY, moved: 0, touch: e.pointerType === 'touch' };
+  if (drag && drag.id !== e.pointerId) return; // un segundo dedo no roba la mirada
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, touch: e.pointerType !== 'mouse' };
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (!locked) canvas.setPointerCapture(e.pointerId);
 });
@@ -569,6 +618,7 @@ document.addEventListener('mousemove', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (locked) return;
+  if (drag && drag.id !== e.pointerId) return;
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -578,8 +628,10 @@ canvas.addEventListener('pointermove', (e) => {
   // Táctil: se arrastra el mundo, como en un mapa.
   if (drag.touch) look(-dx, -dy, SENS_TOUCH); else look(dx, dy, SENS_DRAG);
 });
-canvas.addEventListener('pointerup', () => {
-  const click = drag && drag.moved < 6;
+canvas.addEventListener('pointercancel', (e) => { if (drag && drag.id === e.pointerId) drag = null; });
+canvas.addEventListener('pointerup', (e) => {
+  if (drag && drag.id !== e.pointerId) return;
+  const click = drag && drag.moved < (drag.touch ? 12 : 6);
   drag = null;
   if (!click || !inLab || crisis.active) return;
   pick();
@@ -612,14 +664,68 @@ function startTween(to, ty, tp, instant = false) {
   tween = { from: camera.position.clone(), to, y0: yaw, y1: yaw + dy, p0: pitch, p1: tp, t: 0, dur: clamp(0.65 + dist * 0.09 + Math.abs(dy) * 0.12, 0.8, 1.7) };
 }
 document.querySelector('.hud-travel').addEventListener('click', (e) => {
+  const tr = e.currentTarget;
+  if (e.target.closest('#travelToggle')) {
+    tr.classList.toggle('open');
+    $('travelToggle').setAttribute('aria-expanded', String(tr.classList.contains('open')));
+    return;
+  }
   const b = e.target.closest('[data-go]');
   if (!b) return;
+  tr.classList.remove('open'); $('travelToggle').setAttribute('aria-expanded', 'false');
   if (b.dataset.go === 'paper') return showPaper();
   frameStop(STOPS.find((s) => s.id === b.dataset.go));
 });
 document.querySelector('.hud-params').addEventListener('click', (e) => {
   const b = e.target.closest('[data-open]');
   if (b) openPanel(b.dataset.open);
+});
+
+// ================================================================ joystick táctil (modo inmersivo)
+const stickEl = $('stick'), knob = stickEl.querySelector('i');
+const stick = { id: null, x: 0, y: 0, cx: 0, cy: 0, r: 1 };
+function moveStick(e) {
+  let dx = (e.clientX - stick.cx) / stick.r, dy = (e.clientY - stick.cy) / stick.r;
+  const l = Math.hypot(dx, dy);
+  if (l > 1) { dx /= l; dy /= l; }
+  stick.x = dx; stick.y = dy;
+  knob.style.transform = `translate(${dx * stick.r * 0.55}px, ${dy * stick.r * 0.55}px)`;
+}
+stickEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  stickEl.setPointerCapture(e.pointerId);
+  const r = stickEl.getBoundingClientRect();
+  Object.assign(stick, { id: e.pointerId, cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: r.width / 2 });
+  moveStick(e); stickEl.classList.add('on');
+  if (tween) { tween = null; tYaw = yaw; tPitch = pitch; }
+});
+stickEl.addEventListener('pointermove', (e) => { if (e.pointerId === stick.id) moveStick(e); });
+function endStick(e) {
+  if (e.pointerId !== stick.id) return;
+  stick.id = null; stick.x = stick.y = 0;
+  knob.style.transform = ''; stickEl.classList.remove('on');
+}
+stickEl.addEventListener('pointerup', endStick);
+stickEl.addEventListener('pointercancel', endStick);
+
+// ================================================================ menú de calidad gráfica
+function renderQualityMenu() {
+  const c = getChoice();
+  document.querySelectorAll('#qualityMenu [data-q]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.q === c)));
+  const fps = Q.fps ? ` · ${fmt(Q.fps)} FPS` : '';
+  const res = Q.scale < 0.999 ? ` · resolución ${fmt(Q.scale * 100)} %` : '';
+  const note = (Q.tier === 'low') !== Q.lambert ? ' Los materiales simplificados cambian al recargar la página.' : '';
+  $('qualityNow').textContent = `Ahora: ${QPRESETS[Q.tier].name}${fps}${res}.${note}`;
+}
+$('qualityBtn').addEventListener('click', () => {
+  const m = $('qualityMenu');
+  m.hidden = !m.hidden;
+  $('qualityBtn').setAttribute('aria-expanded', String(!m.hidden));
+  if (!m.hidden) { exitLock(); renderQualityMenu(); }
+});
+$('qualityMenu').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-q]');
+  if (b) setChoice(b.dataset.q);
 });
 
 // ================================================================ colisiones
@@ -663,11 +769,28 @@ const fwd = new THREE.Vector3(), right = new THREE.Vector3(), wish = new THREE.V
 const WHITE = new THREE.Color('#ffffff');
 let bobPhase = 0, bobAmp = 0, selId = undefined, hintOn = null;
 
-function loop() {
+let lastT = 0, warm = 0, lastMenu = 0;
+const hudCache = { pm: null, fill: -1 };
+function loop(now = performance.now()) {
   requestAnimationFrame(loop);
+  // límite de FPS (calidad media/baja): en pantallas de 90–144 Hz se dibuja a ~60 y se ahorra batería
+  if (Q.fpsCap) {
+    const iv = 1000 / Q.fpsCap, el = now - lastT;
+    if (el < iv - 1.5) return;
+    lastT = el > iv * 4 ? now : lastT + iv * Math.max(1, Math.floor((el + 1.5) / iv));
+  }
+  // mientras el periódico tapa la escena no se dibuja nada (salvo los primeros fotogramas, que suben
+  // texturas y geometrías a la GPU)
+  const covered = !stage.hidden && !stage.classList.contains('leave');
+  // el reloj usa performance.now(): la marca de tiempo de rAF puede ser anterior al arranque del
+  // reloj en los primeros fotogramas y daría un paso negativo
   clock.update();
-  const dt = Math.min(0.05, clock.getDelta());
+  if (covered && warm >= 2) return;
+  warm++;
+  const raw = Math.max(0, clock.getDelta());
+  const dt = Math.min(0.05, raw);
   const time = clock.getElapsed();
+  if (inLab && !covered) sampleFrame(raw);
   const free = inLab && mode === 'free' && !crisis.active;
 
   // --- teclado → velocidad deseada (con aceleración y frenada suaves)
@@ -680,9 +803,13 @@ function loop() {
     if (keys.has('KeyD') || keys.has('ArrowRight')) wish.add(right);
     if (keys.has('KeyA') || keys.has('ArrowLeft')) wish.sub(right);
   }
-  const moving = wish.lengthSq() > 0;
-  const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  if (moving) { wish.normalize().multiplyScalar(run ? 5.4 : 3.1); if (tween) { tween = null; tYaw = yaw; tPitch = pitch; } }
+  // joystick: la inclinación marca la velocidad (al fondo, casi como correr)
+  const sMag = Math.min(1, Math.hypot(stick.x, stick.y));
+  const useStick = free && !panelOpen && stick.id !== null && sMag > 0.12 && wish.lengthSq() === 0;
+  if (useStick) wish.addScaledVector(fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)), -stick.y).addScaledVector(right.set(Math.cos(yaw), 0, -Math.sin(yaw)), stick.x);
+  const moving = wish.lengthSq() > 1e-6;
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || (useStick && sMag > 0.92);
+  if (moving) { wish.normalize().multiplyScalar(useStick ? 1.2 + 3.4 * sMag : (run ? 5.4 : 3.1)); if (tween) { tween = null; tYaw = yaw; tPitch = pitch; } }
 
   // --- cámara
   if (tween) {
@@ -759,7 +886,7 @@ function loop() {
   }
 
   // --- pizarras y pantallas (como mucho ~6 veces por segundo)
-  if (boardsDirty && (!loop.lastB || time - loop.lastB > 0.16)) {
+  if (boardsDirty && (!loop.lastB || time - loop.lastB > Q.boardsEvery)) {
     boardsDirty = false; loop.lastB = time;
     P.cork.draw(S);
     P.holo.draw(S, discovered);
@@ -768,10 +895,13 @@ function loop() {
     P.monitors.forEach((m) => m.draw(S));
   }
 
-  // --- HUD
-  $('pmValue').textContent = fmt(vis.pm);
-  $('meterFill').style.clipPath = `inset(0 ${100 - Math.min(100, (vis.pm / 200) * 100)}% 0 0 round 99px)`;
-  updateLabels();
+  // --- HUD (solo se toca el DOM cuando el valor cambia)
+  const pmR = Math.round(vis.pm);
+  if (pmR !== hudCache.pm) { hudCache.pm = pmR; $('pmValue').textContent = fmt(pmR); }
+  const fill = Math.round(Math.min(100, (vis.pm / 200) * 100) * 4) / 4;
+  if (fill !== hudCache.fill) { hudCache.fill = fill; $('meterFill').style.clipPath = `inset(0 ${100 - fill}% 0 0 round 99px)`; }
+  if (inLab) updateLabels();
+  if (!$('qualityMenu').hidden && time - lastMenu > 1) { lastMenu = time; renderQualityMenu(); }
   const pr = $('prompt');
   if (hovered && free && !panelOpen) {
     pr.hidden = false;
@@ -787,7 +917,7 @@ function loop() {
 
   // temblor: desplazamiento solo durante el render (no se acumula en la posición)
   camera.position.add(crisis.shakePos);
-  composer.render();
+  if (Q.post) composer.render(); else renderer.render(scene, camera);
   camera.position.sub(crisis.shakePos);
 }
 
@@ -798,21 +928,24 @@ function updateLabels() {
     proj.copy(it.anchor).project(camera);
     const dist = camera.position.distanceTo(it.anchor);
     const vis2 = proj.z < 1 && Math.abs(proj.x) < 1.2 && Math.abs(proj.y) < 1.2 && inLab && !crisis.active && dist < 16 && !(mode === 'guided' && selId === it.id);
-    if (!vis2) { el.style.opacity = 0; continue; }
+    if (!vis2) { if (el._o !== 0) { el._o = 0; el.style.opacity = 0; } continue; }
     const x = (proj.x * 0.5 + 0.5) * innerWidth, y = (-proj.y * 0.5 + 0.5) * innerHeight;
-    const s = Math.max(0.65, Math.min(1.1, 6 / dist));
-    el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%) scale(${s})`;
-    el.style.opacity = Math.min(1, (16 - dist) / 4);
+    const s = Math.max(0.65, Math.min(1.1, 6 / dist)) * (innerWidth < 720 ? 0.8 : 1);
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${s.toFixed(3)})`;
+    const o = Math.round(Math.min(1, (16 - dist) / 4) * 50) / 50;
+    if (o !== el._o) { el._o = o; el.style.opacity = o; }
     el.classList.toggle('hot', hovered === it.id || selId === it.id);
-    el.querySelector('strong').textContent = labelValue(it.id);
+    const t = labelValue(it.id);
+    if (t !== el._t) { el._t = t; el._s.textContent = t; }
   }
 }
 
 // acceso de depuración / pruebas automáticas
 window.__ag = {
-  setParams, state: S, camera, setMode, enter: enterLab, fx: { silhouette, bloom, renderer },
+  setParams, state: S, camera, setMode, enter: enterLab, fx: { silhouette, bloom, renderer }, quality: { Q, setChoice },
   go: (i, instant) => { guideGo(i); if (instant) frameStop(STOPS[gi], true); },
   view: (pos, at) => { tween = null; startTween(new THREE.Vector3(...pos), Math.atan2(-(at[0] - pos[0]), -(at[2] - pos[2])), Math.atan2(at[1] - pos[1], Math.hypot(at[0] - pos[0], at[2] - pos[2])), true); },
   get mode() { return mode; },
+  vis,
   crisis: () => crisis,
 };
