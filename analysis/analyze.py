@@ -15,6 +15,7 @@ Uso:  uv run analysis/analyze.py
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import sys
@@ -36,6 +37,12 @@ OUT_DIR = ROOT / "web" / "data"
 
 UCI_ZIP = "https://archive.ics.uci.edu/static/public/381/beijing+pm2+5+data.zip"
 MIRROR = "https://raw.githubusercontent.com/jbrownlee/Datasets/master/pollution.csv"
+# Huellas SHA-256 aceptadas del CSV: mismo contenido, distinto fin de línea
+# (UCI lo publica con CRLF; el espejo y la copia del repositorio, con LF).
+KNOWN_SHA256 = {
+    "892e9559205d16d32623135c127a3951c12e46ea1e0b3093e107ce89a9fd60e2",  # LF (repo, espejo)
+    "4127f868775e31b3956522adc0ec75af8937dde6a3896e8beed3a376c6d27f1c",  # CRLF (zip de UCI)
+}
 
 FEATURES = ["hour", "TEMP", "Iws"]
 TARGET = "pm2.5"
@@ -43,9 +50,23 @@ SEED = 42
 
 
 # ---------------------------------------------------------------- carga
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def verified(data: bytes, origin: str) -> bytes:
+    """Rechaza un CSV descargado cuyo contenido no sea el publicado por UCI."""
+    digest = sha256(data)
+    if digest not in KNOWN_SHA256:
+        raise ValueError(f"El CSV de {origin} no supera la comprobación de integridad (SHA-256 {digest}).")
+    return data
+
+
 def ensure_csv() -> Path:
-    """Devuelve la ruta al CSV; lo descarga (UCI → espejo) si no existe."""
+    """Devuelve la ruta al CSV; lo descarga (UCI → espejo) y verifica su huella si no existe."""
     if CSV_PATH.exists():
+        if sha256(CSV_PATH.read_bytes()) not in KNOWN_SHA256:
+            print(f"· Aviso: {CSV_NAME} no coincide con la versión publicada; los resultados pueden variar.")
         return CSV_PATH
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     print("· CSV no encontrado, descargando desde UCI…")
@@ -53,11 +74,12 @@ def ensure_csv() -> Path:
         with urllib.request.urlopen(UCI_ZIP, timeout=60) as r:
             z = zipfile.ZipFile(io.BytesIO(r.read()))
         name = next(n for n in z.namelist() if n.endswith(".csv"))
-        CSV_PATH.write_bytes(z.read(name))
+        data = verified(z.read(name), "UCI")
     except Exception as exc:  # noqa: BLE001
         print(f"  UCI no disponible ({exc}); probando espejo…")
         with urllib.request.urlopen(MIRROR, timeout=60) as r:
-            CSV_PATH.write_bytes(r.read())
+            data = verified(r.read(), "el espejo")
+    CSV_PATH.write_bytes(data)
     return CSV_PATH
 
 
@@ -261,6 +283,11 @@ def input_ranges(df: pd.DataFrame) -> dict:
 
 # ---------------------------------------------------------------- main
 def main() -> int:
+    # La consola de Windows usa cp1252 cuando la salida va a una tubería o a CI: sin esto,
+    # los símbolos (≥, µ, ³) del resumen hacen fallar el script después de exportar.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     df, n_raw = load()
     print(f"· Filas originales: {n_raw:,} · sin NA en pm2.5: {len(df):,}")
 

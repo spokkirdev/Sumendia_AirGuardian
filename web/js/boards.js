@@ -1,12 +1,12 @@
 // Texturas dibujadas en canvas: corchera con gráficas vivas, árbol holográfico, letrero LED y esferas.
 import * as THREE from 'three';
 import { DATA, BANDS, bandOf, curveHour, curveTemp, curveIws, iwsFromSlider, sliderFromIws, predict, ruleFor, IWS_MIN, IWS_MAX } from './model.js';
+import { fmt } from './util.js';
 
 const P = DATA.patterns;
 const NODES = DATA.model.nodes;
 const HAND = '"Caveat", "Segoe Print", "Comic Sans MS", cursive';
 const SANS = '"Libre Franklin", "Helvetica Neue", Arial, sans-serif';
-const fmt = (v, d = 0) => v.toLocaleString('es-ES', { maximumFractionDigits: d, minimumFractionDigits: d });
 
 function canvasTex(w, h) {
   const c = document.createElement('canvas');

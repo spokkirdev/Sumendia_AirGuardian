@@ -83,11 +83,12 @@ Lo más importante desde el punto de vista técnico:
 ┌──────────────────────────── FASE ONLINE (navegador) ───────────────────────────────────┐
 │                                                                                        │
 │  index.html                                                                            │
-│   ├─ <script src="data/model.js">        → window.AG_DATA (datos + árbol)              │
 │   ├─ <script type="importmap">           → "three" = vendor/three/build/three.min.js   │
-│   └─ <script type="module" src="js/main.js">                                           │
+│   ├─ <script src="js/boot.js">           → errores globales, sonda WebGL, avisos       │
+│   ├─ <script src="data/model.js">        → window.AG_DATA (datos + árbol)              │
+│   └─ <script type="module" src="js/main.js"> → periódico; si hay WebGL, import(app.js) │
 │                                                                                        │
-│  main.js (orquestador)                                                                 │
+│  app.js (orquestador del laboratorio)                                                  │
 │   ├─ quality.js   nivel gráfico, regulador de FPS, fábrica de materiales               │
 │   ├─ model.js     predictPath(), bandas, smogLevel(), escala de Iws                    │
 │   ├─ newspaper.js portada con SVG                                                      │
@@ -117,9 +118,12 @@ El coste es que hay que **mantener dos implementaciones** sincronizadas (el entr
 ### 2.3 Árbol de dependencias entre módulos JS
 
 ```
-main.js ──► quality.js ──► three
-        ──► model.js   (lee window.AG_DATA)
-        ──► newspaper.js ──► model.js
+main.js ──► newspaper.js ──► model.js (lee window.AG_DATA), util.js
+        ──► touch.js
+        ──► import('./app.js')   (dinámico, solo con WebGL)
+
+app.js  ──► quality.js ──► three
+        ──► model.js, util.js, touch.js
         ──► city.js ──► quality.js, three
         ──► lab.js  ──► boards.js ──► model.js, three
                     ──► quality.js
@@ -128,7 +132,7 @@ main.js ──► quality.js ──► three
         ──► three/addons (EffectComposer, RenderPass, UnrealBloomPass, OutputPass)
 ```
 
-No hay dependencias circulares. `main.js` es el único que conoce a todos; el resto recibe lo que necesita por parámetro (inyección de dependencias, ver `createCrisis(ctx)` en la sección 11).
+No hay dependencias circulares. `app.js` es el único que conoce a todos; el resto recibe lo que necesita por parámetro (inyección de dependencias, ver `createCrisis(ctx)` en la sección 11).
 
 ---
 
@@ -161,8 +165,9 @@ No hay dependencias circulares. `main.js` es el único que conoce a todos; el re
 | **Web Audio API** | Síntesis y procesado de audio en el navegador | Sirenas, explosiones y fanfarria de la crisis, **sin archivos de sonido** |
 | **Pointer Events / Pointer Lock** | APIs de entrada | Ratón, táctil y lápiz con un único modelo de eventos; captura del ratón en el modo inmersivo |
 | **Web App Manifest** | JSON que describe la web como aplicación | Permite "instalarla" en el móvil o el escritorio (`manifest.webmanifest`) |
-| **esbuild** (solo una vez, fuera del proyecto) | Empaquetador/minificador muy rápido | Se usó para generar `three.min.js` a partir del Three.js oficial |
-| **Google Fonts** | Tipografías alojadas | Libre Franklin, Playfair Display, Source Serif 4, UnifrakturMaguntia, Caveat. Es la única dependencia externa en tiempo de ejecución |
+| **esbuild 0.25.0** (solo al actualizar three.js) | Empaquetador/minificador muy rápido | Genera `three.min.js` a partir del Three.js oficial; la receta exacta y las huellas están en `web/vendor/three/README.md` y `SHA256SUMS` |
+| **Fuentes woff2 propias** | Tipografías alojadas en `web/fonts/` | Libre Franklin, Playfair Display, Source Serif 4, UnifrakturMaguntia, Caveat (de Google Fonts, licencia OFL). La web no hace ninguna petición a terceros: mejor privacidad (RGPD), CSP estricta y funciona sin conexión |
+| **Content Security Policy** | Lista blanca de orígenes en `<meta http-equiv>` | Solo recursos propios; el importmap en línea se autoriza por su hash (`tools/csp.py`) |
 
 ### 3.3 Infraestructura
 
@@ -396,17 +401,25 @@ Las pantallas modernas tienen más píxeles físicos que "píxeles CSS" (`device
 
 ### 7.1 Orden de carga de `index.html`
 
-1. `<head>`: metadatos de viewport (`viewport-fit=cover` para móviles con notch), manifiesto, fuentes de Google, `style.css`, `modulepreload` de Three.js (empieza a descargarlo cuanto antes) y el **import map**.
-2. `<body>`: todo el DOM ya existe desde el principio: `<canvas id="scene">`, HUD, menús, crisis, panel, zoom, certificado, periódico, botones de entrada y el indicador de carga. Lo que no se ve está con `hidden`.
-3. `<script src="data/model.js">` (clásico, síncrono) → `window.AG_DATA`.
-4. `<script type="module" src="js/main.js">` → arranca la aplicación (los módulos se ejecutan diferidos, tras parsear el HTML).
+1. `<head>`: metadatos de viewport (`viewport-fit=cover` para móviles con notch), **CSP**, manifiesto, precarga de dos fuentes, `fonts.css`, `style.css`, `modulepreload` de Three.js (empieza a descargarlo cuanto antes) y el **import map** (en una sola línea: su hash no cambia con el fin de línea).
+2. `<body>`: todo el DOM ya existe desde el principio: `<canvas id="scene">`, HUD, menús, crisis, panel, zoom, certificado, periódico, botones de entrada, el indicador de carga y los avisos de error (`#fatal`, `#glLost`). Lo que no se ve está con `hidden`.
+3. `<script src="js/boot.js">` (clásico): prueba WebGL una vez, instala los manejadores globales de errores y define `window.AG_BOOT`. Al ser clásico, funciona aunque falle la carga de un módulo.
+4. `<script src="data/model.js">` (clásico, síncrono) → `window.AG_DATA`.
+5. `<script type="module" src="js/main.js">` → punto de entrada (los módulos se ejecutan diferidos, tras parsear el HTML).
 
-### 7.2 Secuencia de `main.js`
+### 7.2 Secuencia de arranque (`main.js` y `app.js`)
 
 ```
-1. Detección táctil (body.touch) y textos alternativos (data-touch)
+main.js
+1. Detección táctil (body.touch) y textos alternativos (data-touch)          (touch.js)
 2. renderNewspaper()                      → el periódico se ve inmediatamente
+3. ¿Hay WebGL? (AG_BOOT.webgl)
+     no → AG_BOOT.fatal('webgl'): aviso discreto y botones de entrada desactivados; fin
+     sí → import('./app.js')               (el laboratorio se carga mientras se lee)
+
+app.js
 3. Crea WebGLRenderer (antialias según calidad), Scene, PerspectiveCamera
+   (si falla, el error lleva agKind='webgl' y boot.js muestra el aviso adecuado)
 4. Crea EffectComposer: RenderPass → SilhouettePass → UnrealBloomPass → OutputPass
 5. applyQuality()                         → pixel ratio, bloom, clases CSS…
 6. Espera a las fuentes (máx. 2,5 s)      → las texturas canvas usan Caveat y Libre Franklin
@@ -419,10 +432,13 @@ Las pantallas modernas tienen más píxeles físicos que "píxeles CSS" (`device
      compila shaders (compileAsync o compile) mientras el usuario lee el periódico
      quita el indicador de carga
      requestAnimationFrame(loop)          → arranca el bucle de render
+     AG_BOOT.ready()                      → desde aquí, los errores solo se registran
    })
 8. Al pulsar "Experiencia inmersiva/guiada" → enterLab(modo)
      (si el laboratorio no está listo, espera a `ready`)
 ```
+
+¿Qué pasa si algo falla? Antes de `AG_BOOT.ready()`, cualquier error no controlado (o un archivo que no carga) muestra un aviso con «Recargar» en lugar de dejar la página colgada. Después, se registra en consola y en `AG_BOOT.errors` sin interrumpir. Si el navegador pierde el contexto WebGL (suspensión, cambio de GPU), app.js pausa el bucle y muestra `#glLost` hasta que vuelve.
 
 ¿Por qué esperar a las fuentes? Porque las texturas de canvas se dibujan con esas tipografías; si se dibujan antes de que carguen, salen con la fuente por defecto y no se redibujarían.
 

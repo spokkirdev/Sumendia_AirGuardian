@@ -1,0 +1,6 @@
+# Finales de línea LF en todas las plataformas: las huellas SHA-256 (CSV, three.js) y el hash
+# de la CSP dependen de los bytes exactos de los archivos.
+* text=auto eol=lf
+*.woff2 binary
+*.png binary
+*.ico binary

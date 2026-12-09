@@ -29,6 +29,21 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 /* ---------------------------------------------------------- carga */
 #loading { position: fixed; inset: auto 20px 20px auto; z-index: 60; display: flex; gap: 10px; align-items: center; padding: 10px 14px; background: var(--glass); border-radius: 999px; font-size: 13px; color: var(--mute); transition: opacity .5s; }
 #loading.done { opacity: 0; pointer-events: none; }
+
+/* ---------- avisos de error (js/boot.js) y de pérdida del contexto WebGL ---------- */
+#fatal, #glLost { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: max(20px, env(safe-area-inset-top)) 20px; background: rgba(6, 10, 14, .78); color: var(--ink); }
+#fatal[hidden], #glLost[hidden] { display: none; }
+.fatal-card { max-width: 520px; padding: 28px 30px; border-radius: 18px; background: #101a23; border: 1px solid var(--glass-b); box-shadow: 0 24px 60px rgba(0,0,0,.5); font-family: "Libre Franklin", system-ui, sans-serif; }
+.fatal-card h2 { margin: 0 0 10px; font-size: 22px; line-height: 1.25; }
+.fatal-card p { margin: 0 0 18px; color: var(--mute); line-height: 1.5; }
+.fatal-card code { display: block; margin: -6px 0 18px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.06); color: var(--mute); font-size: 12px; overflow-wrap: anywhere; }
+/* sin WebGL: aviso discreto arriba; el periódico sigue siendo legible */
+#fatal.soft { inset: auto 12px auto 12px; top: max(12px, env(safe-area-inset-top)); padding: 0; background: none; }
+#fatal.soft .fatal-card { max-width: 760px; padding: 16px 20px; }
+#fatal.soft .fatal-card h2 { font-size: 17px; margin-bottom: 4px; }
+#fatal.soft .fatal-card p { margin: 0; font-size: 14px; }
+#fatal.soft button, #fatal.soft code { display: none; }
+[data-mode]:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(1); }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--mute); border-top-color: var(--amber); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

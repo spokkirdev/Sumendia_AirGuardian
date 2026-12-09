@@ -86,7 +86,7 @@ Se abre `http://localhost:8000` en el navegador. Para usar otro puerto: `uv run 
 
 > Hace falta un servidor local porque la web usa módulos de JavaScript, que los navegadores no cargan con `file://`. Cualquier servidor estático vale, por ejemplo `uv run python -m http.server -d web 8000`.
 
-La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier hosting estático (GitHub Pages, Netlify, un bucket…). La versión en línea se sirve desde la rama `gh-pages`, que contiene solo `web/`; para actualizarla tras un cambio: `git subtree push --prefix web origin gh-pages`. Three.js va incluido en `web/vendor/`, así que no depende de CDNs. Las fuentes se cargan de Google Fonts y, sin conexión, se usan las del sistema.
+La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier hosting estático (GitHub Pages, Netlify, un bucket…). La versión en línea se sirve desde la rama `gh-pages`, que contiene solo `web/`; para actualizarla tras un cambio: `git subtree push --prefix web origin gh-pages`. Three.js (`web/vendor/`) y las fuentes (`web/fonts/`) van incluidos: la web no hace ninguna petición a terceros.
 
 ### Rendimiento y móvil
 
@@ -133,10 +133,12 @@ air-guardian/
 ├── EXPLICACION.md           # manual de arquitectura: cómo está construido todo y por qué
 ├── pyproject.toml · uv.lock · .python-version
 ├── analysis/analyze.py      # limpieza, patrones, modelo, MAE y exportación
-├── serve.py                 # servidor local (--port, --no-browser, --lan)
+├── serve.py                 # servidor local (--port, --no-browser, --lan, --dir)
+├── tools/csp.py             # mantiene el hash del importmap en la CSP de index.html
 ├── data/PRSA_data_2010.1.1-2014.12.31.csv
 └── web/
-    ├── index.html · css/style.css · manifest.webmanifest · icon.svg
+    ├── index.html · css/style.css · css/fonts.css · manifest.webmanifest · icon.svg
+    ├── fonts/               # fuentes woff2 alojadas en el sitio (licencia OFL)
     ├── data/model.json      # árbol + agregados (generado)
     ├── data/model.js        # lo mismo, cargable sin fetch (generado)
     ├── js/model.js          # recorre el árbol igual que scikit-learn
@@ -147,7 +149,10 @@ air-guardian/
     ├── js/fx.js             # silueta luminosa del objeto destacado
     ├── js/crisis.js         # simulación de crisis del botón rojo (alarma, decisiones, fiesta, informe)
     ├── js/quality.js        # calidad gráfica adaptable (detección del equipo y regulador de FPS)
-    ├── js/main.js           # modos inmersivo y guiado, controles, HUD, misiones
+    ├── js/boot.js           # arranque defensivo: errores, equipos sin WebGL, archivos que no cargan
+    ├── js/main.js           # punto de entrada: periódico y carga diferida del laboratorio
+    ├── js/app.js            # laboratorio: modos inmersivo y guiado, controles, HUD, misiones
+    ├── js/util.js · touch.js # utilidades compartidas y detección táctil
     └── vendor/three/        # three.js r186 (MIT); la web carga build/three.min.js
 ```
 
@@ -209,6 +214,14 @@ La hora mueve el sol, la noche y las luces de la ciudad. El viento mueve la deri
 - **Indicador de personas afectadas (simulación de crisis):** es un recurso narrativo lineal sobre la estimación, no una relación epidemiológica.
 - **Rendimiento:** la escena 3D necesita WebGL. La calidad se adapta sola, pero en equipos muy antiguos el nivel bajo puede seguir sin llegar a 60 FPS. En el nivel bajo los materiales simplificados se eligen al cargar: si se cambia de nivel a mano, ese detalle se aplica al recargar.
 
+## Seguridad, privacidad y robustez
+
+- **Sin datos personales.** La web no tiene formularios, cuentas ni analítica, y no envía nada a ningún servidor. Solo guarda en el navegador la calidad gráfica elegida.
+- **Sin terceros.** Three.js y las fuentes se sirven desde el propio sitio (antes, Google Fonts recibía la IP de cada visitante). Una política de seguridad de contenidos (CSP) solo permite recursos propios.
+- **Integridad.** El CSV descargado se comprueba con su huella SHA-256 y three.js con `web/vendor/three/SHA256SUMS` (coincide con el paquete oficial de npm).
+- **Fallos controlados.** Sin WebGL, el periódico sigue funcionando y el laboratorio explica por qué no se puede abrir. Si falta un archivo o hay un error al arrancar, aparece un aviso con la opción de recargar. Si el navegador reinicia la tarjeta gráfica, la escena se pausa y se recupera.
+- **Depuración bajo demanda.** Las herramientas de prueba (`window.__ag`) solo existen al abrir la web con `?debug`.
+
 ## Herramientas de IA usadas
 
 - **Claude (Anthropic) en Claude Code**, modelo Claude Opus 5.5: generación del script de análisis, del modelo exportado, del frontend en Three.js (laboratorio, ciudad, corchera, periódico), de los estilos y de este README, a partir de nuestras especificaciones de experiencia (periódico inicial, laboratorio en primera persona, objetos que simulan parámetros, corchera en vivo, gamificación).
@@ -226,4 +239,4 @@ La hora mueve el sol, la noche y las luces de la ciudad. El viento mueve la deri
 
 - Datos: Song Chen, *Beijing PM2.5 Data*, UCI Machine Learning Repository, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). DOI 10.24432/C5JS49.
 - [three.js](https://threejs.org) r186, licencia MIT (`web/vendor/three/LICENSE`).
-- Fuentes: Google Fonts (Libre Franklin, Playfair Display, Source Serif 4, UnifrakturMaguntia, Caveat), licencia OFL.
+- Fuentes (Libre Franklin, Playfair Display, Source Serif 4, UnifrakturMaguntia, Caveat), de Google Fonts, incluidas en `web/fonts/` con licencia SIL OFL 1.1 (`web/fonts/OFL.txt`).

@@ -1,14 +1,12 @@
-// Portada tipo periódico: todos los números salen de data/model.json
+// Portada tipo periódico: todos los números salen de los datos del modelo (data/model.js, generado)
 import { DATA, BANDS } from './model.js';
+import { $, fmt, esc } from './util.js';
 
 const P = DATA.patterns, H = P.headlines, M = DATA.model.metrics;
 const INK = '#171512', AMBER = '#c4631b', SKY = '#2f78b7', GREY = '#8b847a';
 const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const MONTHS_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DIRS = { cv: 'Calma / variable', SE: 'Sureste', NE: 'Noreste', NW: 'Noroeste' };
-const fmt = (v, d = 0) => v.toLocaleString('es-ES', { maximumFractionDigits: d, minimumFractionDigits: d });
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function svg(w, h, body) {
   return `<svg viewBox="0 0 ${w} ${h}" role="img" preserveAspectRatio="xMidYMid meet">${body}</svg>`;
