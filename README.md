@@ -164,6 +164,7 @@ air-guardian/
     ├── js/lab.js            # laboratorio, mobiliario, luces y objetos interactivos
     ├── js/boards.js         # corchera, holo-árbol, LED, esferas, monitores, pizarra
     ├── js/fx.js             # silueta luminosa del objeto destacado
+    ├── js/gfx.js            # utilidades de three.js compartidas (fusión de geometrías, texturas de degradado)
     ├── js/crisis.js         # simulación de crisis del botón rojo (alarma, decisiones, fiesta, informe)
     ├── js/quality.js        # calidad gráfica adaptable (detección del equipo y regulador de FPS)
     ├── js/boot.js           # arranque defensivo: errores, equipos sin WebGL, archivos que no cargan

@@ -1,7 +1,7 @@
 // Texturas dibujadas en canvas: corchera con gráficas vivas, árbol holográfico, letrero LED y esferas.
 import * as THREE from 'three';
 import { DATA, BANDS, bandOf, curveHour, curveTemp, curveIws, iwsFromSlider, sliderFromIws, predict, ruleFor, leafError, IWS_MIN, IWS_MAX } from './model.js';
-import { fmt } from './util.js';
+import { fmt, hourLabel } from './util.js';
 import { T } from './i18n/index.js';
 
 const TB = T.boards;
@@ -10,6 +10,12 @@ const P = DATA.patterns;
 const NODES = DATA.model.nodes;
 const HAND = '"Caveat", "Segoe Print", "Comic Sans MS", cursive';
 const SANS = '"Libre Franklin", "Helvetica Neue", Arial, sans-serif';
+
+/** Traza una polilínea sin pintarla (luego, stroke): pts = [[x, y], …]. */
+function polyline(x, pts) {
+  x.beginPath();
+  pts.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py)));
+}
 
 function canvasTex(w, h) {
   const c = document.createElement('canvas');
@@ -65,10 +71,10 @@ export function makeCorkboard() {
   function marker(px, py, val, color) {
     x.fillStyle = color; x.strokeStyle = '#1d1b18'; x.lineWidth = 3;
     x.beginPath(); x.arc(px, py, 13, 0, 7); x.fill(); x.stroke();
-    x.font = `800 30px ${SANS}`; x.fillStyle = '#1d1b18';
-    const txt = `${fmt(val)}`;
+    x.font = `800 30px ${SANS}`;
+    const txt = fmt(val);
     const tw = x.measureText(txt).width;
-    const lx = Math.min(px + 18, px + 18), ly = py - 22;
+    const lx = px + 18, ly = py - 22;
     x.fillStyle = 'rgba(255,255,255,.92)'; x.fillRect(lx - 6, ly - 28, tw + 12, 36);
     x.fillStyle = '#1d1b18'; x.fillText(txt, lx, ly);
   }
@@ -85,11 +91,11 @@ export function makeCorkboard() {
       const ox = 90, oy = 150, w = 760, h = 320;
       axes(ox, oy, w, h, yMax, yT);
       const X = (i) => ox + (i / 23) * w, Y = (v) => oy + h - (Math.min(v, yMax) / yMax) * h;
-      x.strokeStyle = '#a39b8f'; x.lineWidth = 5; x.beginPath();
-      P.by_hour.forEach((r, i) => (i ? x.lineTo(X(i), Y(r.mean)) : x.moveTo(X(i), Y(r.mean)))); x.stroke();
+      x.strokeStyle = '#a39b8f'; x.lineWidth = 5;
+      polyline(x, P.by_hour.map((r, i) => [X(i), Y(r.mean)])); x.stroke();
       const cv = curveHour(temp, iws);
-      x.strokeStyle = band.color; x.lineWidth = 8; x.lineJoin = 'round'; x.beginPath();
-      cv.forEach((v, i) => (i ? x.lineTo(X(i), Y(v)) : x.moveTo(X(i), Y(v)))); x.stroke();
+      x.strokeStyle = band.color; x.lineWidth = 8; x.lineJoin = 'round';
+      polyline(x, cv.map((v, i) => [X(i), Y(v)])); x.stroke();
       x.fillStyle = '#8b847a'; x.font = `500 20px ${SANS}`; x.textAlign = 'center';
       for (const hh of [0, 6, 12, 18, 23]) x.fillText(`${hh}h`, X(hh), oy + h + 34);
       x.textAlign = 'left';
@@ -104,15 +110,14 @@ export function makeCorkboard() {
     {
       const ox = 100, oy = 150, w = 780, h = 320;
       axes(ox, oy, w, h, yMax, yT);
-      const L = (v) => Math.log(v / IWS_MIN) / Math.log(IWS_MAX / IWS_MIN);
-      const X = (v) => ox + L(Math.max(v, IWS_MIN)) * w, Y = (v) => oy + h - (Math.min(v, yMax) / yMax) * h;
+      const X = (v) => ox + sliderFromIws(Math.max(v, IWS_MIN)) * w, Y = (v) => oy + h - (Math.min(v, yMax) / yMax) * h;
       for (const r of P.by_iws) {
         const x0 = X(Math.max(r.lo, IWS_MIN)), x1 = X(Math.min(r.hi, IWS_MAX));
         x.fillStyle = 'rgba(120,110,98,.28)'; x.fillRect(x0 + 2, Y(r.mean), x1 - x0 - 4, oy + h - Y(r.mean));
       }
       const cv = curveIws(hour, temp);
-      x.strokeStyle = band.color; x.lineWidth = 8; x.beginPath();
-      cv.forEach(([w2, v], i) => (i ? x.lineTo(X(w2), Y(v)) : x.moveTo(X(w2), Y(v)))); x.stroke();
+      x.strokeStyle = band.color; x.lineWidth = 8;
+      polyline(x, cv.map(([w2, v]) => [X(w2), Y(v)])); x.stroke();
       x.fillStyle = '#8b847a'; x.font = `500 20px ${SANS}`; x.textAlign = 'center';
       for (const v of [1, 5, 20, 100, 400]) x.fillText(String(v), X(v), oy + h + 34);
       x.textAlign = 'left';
@@ -132,8 +137,8 @@ export function makeCorkboard() {
         x.fillStyle = 'rgba(120,110,98,.28)'; x.fillRect(x0 + 2, Y(r.mean), x1 - x0 - 4, oy + h - Y(r.mean));
       }
       const cv = curveTemp(hour, iws);
-      x.strokeStyle = band.color; x.lineWidth = 8; x.beginPath();
-      cv.forEach(([tt, v], i) => (i ? x.lineTo(X(tt), Y(v)) : x.moveTo(X(tt), Y(v)))); x.stroke();
+      x.strokeStyle = band.color; x.lineWidth = 8;
+      polyline(x, cv.map(([tt, v]) => [X(tt), Y(v)])); x.stroke();
       x.fillStyle = '#8b847a'; x.font = `500 20px ${SANS}`; x.textAlign = 'center';
       for (const v of [-10, 0, 10, 20, 30, 40]) x.fillText(`${v}°`, X(v), oy + h + 34);
       x.textAlign = 'left';
@@ -166,11 +171,8 @@ export function makeCorkboard() {
     done = card(1700, 700, 300, 320, 0.05, TB.trail[0], TB.trail[1](), '#ffe873');
     {
       const ox = 28, oy = 140, w = 244, h = 120;
-      x.strokeStyle = '#1d1b18'; x.lineWidth = 4; x.beginPath();
-      history.forEach((v, i) => {
-        const px = ox + (history.length < 2 ? 0 : (i / (history.length - 1)) * w), py = oy + h - (v / 200) * h;
-        i ? x.lineTo(px, py) : x.moveTo(px, py);
-      });
+      x.strokeStyle = '#1d1b18'; x.lineWidth = 4;
+      polyline(x, history.map((v, i) => [ox + (history.length < 2 ? 0 : (i / (history.length - 1)) * w), oy + h - (v / 200) * h]));
       x.stroke();
       x.font = `700 36px ${HAND}`; x.fillStyle = '#1d1b18';
       x.fillText(TB.trailRange(Math.min(...history), Math.max(...history)), 28, 300);
@@ -360,7 +362,7 @@ export function makeMonitor(kind = 'console') {
     x.fillStyle = '#8fb3c9'; x.font = `600 16px ${SANS}`;
     if (kind === 'console') {
       x.fillText('air-guardian · árbol de decisión', 86, 23);
-      const rows = [['hora', `${String(s.hour).padStart(2, '0')}:00 h`], ['TEMP', `${fmt(s.temp, 1)} °C`], ['Iws', fmt(s.iws, s.iws < 10 ? 1 : 0)]];
+      const rows = [['hora', hourLabel(s.hour)], ['TEMP', `${fmt(s.temp, 1)} °C`], ['Iws', fmt(s.iws, s.iws < 10 ? 1 : 0)]];
       x.font = `500 20px ui-monospace, Consolas, monospace`;
       rows.forEach(([k, v], i) => {
         x.fillStyle = '#5c7f96'; x.fillText(`> ${k}`, 24, 76 + i * 32);
@@ -383,8 +385,8 @@ export function makeMonitor(kind = 'console') {
       for (let v = 0; v <= yMax; v += 50) { const yy = oy + h - (v / yMax) * h; x.beginPath(); x.moveTo(ox, yy); x.lineTo(ox + w, yy); x.stroke(); }
       x.fillStyle = '#5c7f96'; x.font = `500 14px ${SANS}`;
       for (const hh of [0, 6, 12, 18, 23]) x.fillText(String(hh), ox + (hh / 23) * w - 4, oy + h + 22);
-      x.strokeStyle = '#7fe8ff'; x.lineWidth = 3; x.beginPath();
-      cv.forEach((v, i) => { const px = ox + (i / 23) * w, py = oy + h - (v / yMax) * h; i ? x.lineTo(px, py) : x.moveTo(px, py); });
+      x.strokeStyle = '#7fe8ff'; x.lineWidth = 3;
+      polyline(x, cv.map((v, i) => [ox + (i / 23) * w, oy + h - (v / yMax) * h]));
       x.stroke();
       const px = ox + (s.hour / 23) * w, py = oy + h - (s.pm / yMax) * h;
       x.fillStyle = bd.color; x.shadowColor = bd.color; x.shadowBlur = 14;

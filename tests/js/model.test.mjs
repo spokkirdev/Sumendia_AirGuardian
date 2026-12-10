@@ -7,9 +7,9 @@ globalThis.AG_DATA = JSON.parse(readFileSync(new URL('../../web/data/model.json'
 const m = await import('../../web/js/model.js');
 const NODES = AG_DATA.model.nodes;
 
-test('predictPath termina en una hoja y el camino es continuo', () => {
+test('predictVector termina en una hoja y el camino es continuo', () => {
   for (const [h, t, w] of [[0, -10, 0.5], [15, 14, 5.4], [22, -4, 0.9], [12, 35, 300]]) {
-    const r = m.predictPath(h, t, w);
+    const r = m.predictVector([h, t, w]);
     assert.equal(NODES[r.leaf].f, -1);
     assert.equal(r.path[0], 0);
     assert.equal(r.path.at(-1), r.leaf);
@@ -25,7 +25,7 @@ test('el umbral va a la izquierda (x <= t), igual que scikit-learn', () => {
   const root = NODES[0];
   const x = [12, 10, 10];
   x[root.f] = root.t;
-  const r = m.predictPath(...x);
+  const r = m.predictVector(x);
   assert.equal(r.path[1], root.l);
 });
 
@@ -58,7 +58,7 @@ test('la escala logarítmica de Iws es invertible', () => {
 });
 
 test('ruleFor describe la hoja con condiciones coherentes', () => {
-  const r = m.predictPath(22, -4, 0.9);
+  const r = m.predictVector([22, -4, 0.9]);
   const rules = m.ruleFor(r.path);
   assert.ok(rules.length >= 1 && rules.length <= 3);
   assert.ok(rules.some((t) => t.includes('Viento')));

@@ -47,6 +47,7 @@ CSV_SHA256 = "34da912a99e1f6327ce28cddcec8deb28a80295e8d3065057dc51387f8fe2670"
 SCHEMA_VERSION = 2  # 2: model.leaf_error (error de prueba por hoja)
 
 FEATURES = ["hour", "TEMP", "Iws"]
+SEASONS = ["Invierno", "Primavera", "Verano", "Otoño"]
 TARGET = "pm2.5"
 SEED = 42
 
@@ -133,23 +134,8 @@ def patterns(df: pd.DataFrame) -> dict:
     by_year = grouped(df, "year")
     by_dir = grouped(df, "cbwd")
 
-    # mapa hora × estación
-    season = df["month"].map(
-        {
-            12: "Invierno",
-            1: "Invierno",
-            2: "Invierno",
-            3: "Primavera",
-            4: "Primavera",
-            5: "Primavera",
-            6: "Verano",
-            7: "Verano",
-            8: "Verano",
-            9: "Otoño",
-            10: "Otoño",
-            11: "Otoño",
-        }
-    )
+    # mapa hora × estación (diciembre-febrero = invierno, marzo-mayo = primavera…)
+    season = df["month"].map(lambda m: SEASONS[m % 12 // 3])
     hs = df.assign(season=season).pivot_table(index="season", columns="hour", values=TARGET, aggfunc="mean")
     hour_season = {s: [round(float(v), 1) for v in hs.loc[s].values] for s in hs.index}
 
@@ -306,15 +292,8 @@ def train(df: pd.DataFrame) -> dict:
 def input_ranges(df: pd.DataFrame) -> dict:
     def r(col):
         q = df[col].quantile([0.01, 0.05, 0.5, 0.95, 0.99])
-        return {
-            "min": float(df[col].min()),
-            "max": float(df[col].max()),
-            "p1": float(q[0.01]),
-            "p5": float(q[0.05]),
-            "p50": float(q[0.5]),
-            "p95": float(q[0.95]),
-            "p99": float(q[0.99]),
-        }
+        pct = {f"p{round(k * 100)}": float(v) for k, v in q.items()}
+        return {"min": float(df[col].min()), "max": float(df[col].max()), **pct}
 
     return {"hour": {"min": 0, "max": 23}, "TEMP": r("TEMP"), "Iws": r("Iws")}
 

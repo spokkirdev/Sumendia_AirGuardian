@@ -5,8 +5,6 @@ import { FEATURES } from './features.js';
 import { T } from './i18n/index.js';
 import { $ } from './util.js';
 
-export const LABELS = T.labels;
-
 /** Texto del valor actual de un objeto (etiqueta flotante y chips del ventanal). */
 export function labelValue(id, store) {
   const v = T.labelValue[id] ?? T.labelValue.paper;
@@ -25,8 +23,8 @@ export function createLabels({ interact, camera, store }) {
     el.className = 'olabel';
     el.style.setProperty('--c', it.color);
     el.innerHTML = '<i></i><span><b></b><em></em><strong></strong></span>';
-    el.querySelector('b').textContent = LABELS[it.id][0];
-    el.querySelector('em').textContent = LABELS[it.id][1];
+    el.querySelector('b').textContent = T.labels[it.id][0];
+    el.querySelector('em').textContent = T.labels[it.id][1];
     host.appendChild(el);
     el._s = el.querySelector('strong'); el._t = ''; el._o = -1;
     els[it.id] = el;

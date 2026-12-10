@@ -23,7 +23,7 @@ import { createInput } from './input.js';
 import { createHud, createQualityMenu } from './hud.js';
 import { createMissions, MISSION_IDS, SEEN_IDS } from './missions.js';
 import { browserStorage, loadProgress, saveProgress, clearProgress } from './progress.js';
-import { createLabels, LABELS, labelValue } from './labels.js';
+import { createLabels, labelValue } from './labels.js';
 import { createPanel, PANELS } from './panel.js';
 import { createGuide, CRISIS_VIEW } from './guide.js';
 import { toast } from './toast.js';
@@ -336,7 +336,7 @@ function loop(now = performance.now()) {
   const pr = $('prompt');
   if (hovered && free && !panel.param) {
     pr.hidden = false;
-    const txt = PANELS[hovered] ? T.prompt.adjust(LABELS[hovered][1]) : (T.prompt[hovered] ?? T.prompt.zoom);
+    const txt = PANELS[hovered] ? T.prompt.adjust(T.labels[hovered][1]) : (T.prompt[hovered] ?? T.prompt.zoom);
     if (pr.textContent !== txt) pr.textContent = txt;
     setCursor('pointer');
   } else {

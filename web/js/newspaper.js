@@ -1,5 +1,5 @@
 // Portada tipo periódico: todos los números salen de los datos del modelo (data/model.js, generado)
-import { DATA, BANDS } from './model.js';
+import { DATA, bandOf } from './model.js';
 import { $, fmt, esc, LOCALE } from './util.js';
 import { T } from './i18n/index.js';
 
@@ -70,7 +70,7 @@ function hourLine(vals, { w = 360, h = 190, color = INK, annotate = true, small 
   return svg(w, h, b);
 }
 
-const bandColor = (v) => BANDS.find((b) => v <= b.max).color;
+const bandColor = (v) => bandOf(v).color;
 
 export function renderNewspaper() {
   const today = new Date();

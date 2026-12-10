@@ -16,7 +16,9 @@ import { FEATURES, KEYS, importance, predictState } from './features.js';
 import { CRISIS } from './config.js';
 import { T } from './i18n/index.js';
 import { Q } from './quality.js';
-import { $, fmt, clamp, esc } from './util.js';
+import { $, fmt, clamp, esc, ticksHtml, replayAnim } from './util.js';
+import { touch } from './touch.js';
+import { radialTexture } from './gfx.js';
 const TX = T.crisis;
 const NAME = Object.fromEntries(KEYS.map((k) => [k, T.features[k].name]));
 const ICON = Object.fromEntries(KEYS.map((k) => [k, FEATURES[k].icon]));
@@ -43,14 +45,7 @@ function extremeScenario() {
   return best;
 }
 
-function dotTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const x = c.getContext('2d');
-  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.3, 'rgba(255,255,255,.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
+const dotTexture = () => radialTexture(64, [[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(255,255,255,.6)'], [1, 'rgba(255,255,255,0)']]);
 
 // ---------------------------------------------------------------- partículas aditivas (chispas y fuegos)
 // Búfer fijo: el color se multiplica por la vida restante, así que con mezcla aditiva se desvanecen
@@ -219,7 +214,7 @@ class Confetti {
       x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.scale(1, Math.cos(p.t * 6 + p.r));
       x.fillStyle = p.c; x.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); x.restore();
     }
-    if (!live) { this.p = []; this.on = false; x.clearRect(0, 0, this.c.width, h); this.c.hidden = true; }
+    if (!live) this.clear();
   }
   clear() { this.p = []; this.on = false; this.x.clearRect(0, 0, this.c.width, this.c.height); this.c.hidden = true; }
 }
@@ -301,7 +296,7 @@ export function createCrisis(ctx) {
     sound.init();
     active = true; idleClean = false;
     if (!again) prevMode = ctx.getMode();
-    rec = { decisions: [], samples: [], cases: 0, startPm: 0, tWin: 0, used: { hour: 0, temp: 0, iws: 0 } };
+    rec = { decisions: [], samples: [], cases: 0, startPm: 0, tWin: 0, used: Object.fromEntries(KEYS.map((k) => [k, 0])) };
     elapsed = 0; vis.cases = 0;
     confetti.clear(); rockets.length = 0; fwUntil = 0;
     ctx.onStart();
@@ -351,7 +346,7 @@ export function createCrisis(ctx) {
     const card = $('crisisCard');
     card.hidden = false; card.classList.remove('busy');
     card.style.setProperty('--c', '#ff5a4d');
-    pop(card);
+    replayAnim(card, 'pop');
   }
   function chooseLever(k) {
     if (phase !== 'decide') return;
@@ -362,10 +357,10 @@ export function createCrisis(ctx) {
     $('ccAdjFrom').textContent = cfg.show(S[k]);
     $('ccAdjTo').textContent = cfg.show(S[k]);
     slider.step = cfg.step; slider.value = cfg.toS(S[k]);
-    $('ccTicks').innerHTML = cfg.ticks.map(([s, l]) => `<span style="left:${s * 100}%">${esc(l)}</span>`).join('');
+    $('ccTicks').innerHTML = ticksHtml(cfg.ticks);
     $('ccApply').disabled = true;
     $('ccLevers').hidden = true; $('ccAdjust').hidden = false;
-    if (!matchMedia('(pointer: coarse)').matches) slider.focus({ preventScroll: true });
+    if (!touch.on) slider.focus({ preventScroll: true });
   }
   function applyDecision() {
     if (phase !== 'decide' || !lever || pending === null) return;
@@ -595,7 +590,6 @@ export function createCrisis(ctx) {
     if (choice === 'repeat') start(true);
   }
 
-  function pop(el) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
 
   // ------------------------------------------------------------ fuegos artificiales
   const FW_COLS = [[1, 0.75, 0.25], [0.3, 1, 0.6], [0.35, 0.65, 1], [1, 0.35, 0.55], [0.85, 0.5, 1], [1, 1, 1], [0.8, 1, 0.3]];
@@ -690,8 +684,8 @@ export function createCrisis(ctx) {
     pt += dt;
     const live = active && phase !== 'press' && phase !== 'idle';
     if (phase === 'press' && pt > 0.55) goAlarm();
-    if (phase === 'intro' && pt > 4.2) { $('crisisIntro').classList.add('out'); phase = 'decide'; pt = 0; showChoose(); }
-    if (phase === 'intro' && pt > 3.7) $('crisisIntro').classList.add('out');
+    if (phase === 'intro' && pt > 3.7) $('crisisIntro').classList.add('out'); // fundido de la tarjeta de entrada
+    if (phase === 'intro' && pt > 4.2) { phase = 'decide'; pt = 0; showChoose(); }
     if (phase === 'feedback' && pt > 2.0) {
       if (S.pm <= TARGET) win();
       else { phase = 'decide'; pt = 0; showChoose(); }
@@ -752,6 +746,5 @@ export function createCrisis(ctx) {
     start, update, shakeRot, shakePos,
     get active() { return active; },
     get phase() { return phase; },
-    TARGET,
   };
 }
