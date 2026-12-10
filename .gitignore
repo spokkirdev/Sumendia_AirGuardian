@@ -1,7 +1,24 @@
+# Python / uv
 .venv/
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+*.egg-info/
+
+# Sistema operativo y editores
 .DS_Store
-tests/e2e/out/
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+
+# Salidas que se regeneran
 dist/
+tests/e2e/out/
+
+# Solo local
 EXPLICACION.md
