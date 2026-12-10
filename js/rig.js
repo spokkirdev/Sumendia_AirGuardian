@@ -4,7 +4,6 @@
 import * as THREE from 'three';
 import { EYE, collide, aim } from './collision.js';
 
-export { EYE };
 const WALK = 3.1; // m/s (al correr, 5,4: lo pone input.js en ax.speed)
 
 /**
@@ -20,7 +19,6 @@ export function createRig(camera, { room, obstacles, baseFov, reduceMotion }) {
   camera.position.set(0, EYE, 4.4);
 
   const rig = {
-    get yaw() { return yaw; },
     get busy() { return !!tween; },
     /** Detiene un viaje en curso y deja la mirada donde está. */
     cancelTween() { tween = null; tYaw = yaw; tPitch = pitch; },

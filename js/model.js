@@ -26,7 +26,6 @@ export function predictVector(x) {
   return { value: NODES[i].v, leaf: i, path, n: NODES[i].n };
 }
 /** Atajo posicional (hora, temperatura, viento): el orden de FEAT. */
-export const predictPath = (...x) => predictVector(x);
 export const predict = (...x) => predictVector(x).value;
 
 export const LEAVES = NODES.map((n, i) => (n.f === -1 ? i : -1)).filter((i) => i >= 0);

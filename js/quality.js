@@ -26,27 +26,12 @@ export const PRESETS = {
 const ORDER = ['low', 'medium', 'high'];
 const KEY = 'ag-quality';
 
-/** Lee la GPU con un contexto temporal (antes de crear el renderer, para decidir el antialias).
- *  boot.js ya lo hace al arrancar: se reutiliza su resultado para no crear un segundo contexto. */
-function gpuInfo() {
-  const boot = globalThis.AG_BOOT;
-  if (boot && typeof boot.gpu === 'string') return { gpu: boot.gpu, ok: boot.webgl };
-  try {
-    const c = document.createElement('canvas');
-    const gl = c.getContext('webgl2') || c.getContext('webgl');
-    if (!gl) return { gpu: '', ok: false };
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const gpu = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) || '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return { gpu, ok: true };
-  } catch { return { gpu: '', ok: false }; }
-}
-
 const ua = navigator.userAgent;
-export const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 
 function detect() {
-  const { gpu } = gpuInfo();
+  // la GPU la lee boot.js al arrancar (un único contexto WebGL de prueba para toda la web)
+  const gpu = globalThis.AG_BOOT?.gpu ?? '';
   const mem = navigator.deviceMemory || 8, cores = navigator.hardwareConcurrency || 4;
   const software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu);
   let tier;

@@ -4,7 +4,7 @@ import { DATA, bandOf, LEAVES, leafError } from './model.js';
 import { FEATURES, KEYS } from './features.js';
 import { PRESETS as SCENARIOS } from './config.js';
 import { T } from './i18n/index.js';
-import { $, esc } from './util.js';
+import { $, esc, ticksHtml, replayAnim } from './util.js';
 import { touch } from './touch.js';
 
 /** Tarjetas de los parámetros: del registro de variables (features.js) y de los textos. */
@@ -53,8 +53,7 @@ export function createPanel({ store, colorOf, labelValue, getMode, input, action
     $('panelParam').hidden = !isParam;
     $('panelValue').hidden = !isParam;
     $('presets').hidden = !isParam;
-    const card = p.querySelector('.panel-card');
-    card.classList.remove('pop'); void card.offsetWidth; card.classList.add('pop');
+    replayAnim(p.querySelector('.panel-card'), 'pop');
   }
   function openParam(id) {
     const cfg = PANELS[id];
@@ -67,7 +66,7 @@ export function createPanel({ store, colorOf, labelValue, getMode, input, action
     const z = $('sliderZone');
     if (cfg.zone) { const a = cfg.toS(cfg.zone[0]), b = cfg.toS(cfg.zone[1]); z.hidden = false; z.style.left = `${a * 100}%`; z.style.width = `${(b - a) * 100}%`; }
     else z.hidden = true;
-    $('sliderTicks').innerHTML = cfg.ticks.map(([s, l]) => `<span style="left:${s * 100}%">${esc(l)}</span>`).join('');
+    $('sliderTicks').innerHTML = ticksHtml(cfg.ticks);
     $('presetList').innerHTML = PRESETS.map((p, i) => `<button data-preset="${i}">${esc(p.n)}</button>`).join('');
     sync();
     if (getMode() === 'free' && !touch.on) slider.focus({ preventScroll: true });
@@ -97,9 +96,10 @@ export function createPanel({ store, colorOf, labelValue, getMode, input, action
     $('panelPm').textContent = T.hud.live(S.pm, band.name, leafError(S.leaf).mae);
     $('panelPm').style.color = band.color;
   }
+  function hide() { $('panel').hidden = true; param = null; info = null; }
   function close(gesture = false) {
     if (getMode() === 'guided') return; // en modo guiado la tarjeta siempre acompaña al objeto
-    $('panel').hidden = true; param = null; info = null;
+    hide();
     if (gesture) input.resumeLock(); else input.forgetLock();
   }
 
@@ -144,7 +144,7 @@ export function createPanel({ store, colorOf, labelValue, getMode, input, action
     openZoom,
     closeZoom,
     /** Cierra todo sin gestos de ratón (cambio de modo, crisis). */
-    hide() { $('panel').hidden = true; param = null; info = null; },
+    hide,
     get param() { return param; },
     get zoomOpen() { return !$('zoom').hidden; },
     /** Lienzo ampliado ('cork' | 'holo') mientras el zoom está abierto: se redibuja aunque no se vea. */

@@ -7,7 +7,7 @@ import { T } from './i18n/index.js';
 import { $, clamp, esc } from './util.js';
 
 // Paradas en el orden en que aparecen al girar a la derecha desde el ventanal.
-export const STOPS = [
+const STOPS = [
   { id: 'window', pos: [0, EYE, -0.6], at: [0, 2.6, -30], flat: true },
   { id: 'iws', pos: [2.45, 1.95, 1.55], at: [4.3, 2.15, -3.5] },
   { id: 'alarm', pos: [5.75, 1.95, -0.85], at: [ROOM.x1 - 0.75, 1.55, -2.9] },
@@ -80,7 +80,6 @@ export function createGuide({ camera, rig, panel, isGuided }) {
   return {
     go, goId, frame, nearest,
     step(d) { go(gi + d); },
-    get index() { return gi; },
     get current() { return STOPS[gi]; },
     byId: (id) => STOPS.find((s) => s.id === id),
   };

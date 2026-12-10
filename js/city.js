@@ -1,6 +1,7 @@
 // Pekín low poly visto desde el ventanal. Todo lo atmosférico depende de la estimación.
 import * as THREE from 'three';
 import { Q, lit } from './quality.js';
+import { mergeGeometries, radialTexture, linearTexture } from './gfx.js';
 
 const GROUND_Y = -55;
 const rand = mulberry32(2014);
@@ -15,24 +16,8 @@ function mulberry32(a) {
 const R = (a, b) => a + rand() * (b - a);
 
 // ---------------------------------------------------------------- utilidades de geometría
-/** Une geometrías no indexadas (posición, normal, uv, color). */
-function merge(geos) {
-  const parts = geos.map((g) => (g.index ? g.toNonIndexed() : g));
-  const total = parts.reduce((s, g) => s + g.attributes.position.count, 0);
-  const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'uv', 'color']) {
-    const size = name === 'uv' ? 2 : 3;
-    const arr = new Float32Array(total * size);
-    let o = 0;
-    for (const g of parts) {
-      const a = g.attributes[name];
-      if (a) arr.set(a.array, o);
-      o += g.attributes.position.count * size;
-    }
-    out.setAttribute(name, new THREE.BufferAttribute(arr, size));
-  }
-  return out;
-}
+/** Une geometrías con color por vértice (montañas, calles, edificios y landmarks). */
+const merge = (geos) => mergeGeometries(geos, ['position', 'normal', 'uv', 'color']);
 function paint(g, color) {
   g = g.index ? g.toNonIndexed() : g;
   const c = new THREE.Color(color);
@@ -77,18 +62,7 @@ function windowTexture() {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-function dotTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const x = c.getContext('2d');
-  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.35, 'rgba(255,255,255,.55)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-  const t = new THREE.CanvasTexture(c);
-  return t;
-}
+const dotTexture = () => radialTexture(64, [[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,.55)'], [1, 'rgba(255,255,255,0)']]);
 
 // ---------------------------------------------------------------- landmarks
 function templeOfHeaven(x, z) {
@@ -241,8 +215,7 @@ export function buildCity(scene) {
         if (tall > 45) roofs.push(x, GROUND_Y + tall + 2, z);
         if (rand() < 0.25) { // pequeño remate
           const g2 = paint(towerBox(w * 0.6, R(4, 12), d * 0.6), '#8b8f94');
-          const hh = g2.boundingBox ? 0 : 0;
-          boxes.push(place(g2, x, GROUND_Y + tall + 4 + hh, z));
+          boxes.push(place(g2, x, GROUND_Y + tall + 4, z));
         }
       }
     }
@@ -319,12 +292,7 @@ export function buildCity(scene) {
   group.add(particles);
 
   // capas de bruma (cúpula de contaminación)
-  const hazeTex = (() => {
-    const c = document.createElement('canvas'); c.width = 4; c.height = 256;
-    const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.55, 'rgba(255,255,255,.75)'); g.addColorStop(1, 'rgba(255,255,255,1)');
-    x.fillStyle = g; x.fillRect(0, 0, 4, 256); return new THREE.CanvasTexture(c);
-  })();
+  const hazeTex = linearTexture(4, 256, [[0, 'rgba(255,255,255,0)'], [0.55, 'rgba(255,255,255,.75)'], [1, 'rgba(255,255,255,1)']]);
   const hazeLayers = [];
   for (let i = 0; i < 6; i++) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1400, 120),
@@ -353,12 +321,7 @@ export function buildCity(scene) {
     const pts = new THREE.Points(g, m); pts.visible = false; group.add(pts); return pts;
   });
   // reflectores de emergencia que barren el cielo
-  const beamTex = (() => {
-    const c = document.createElement('canvas'); c.width = 4; c.height = 128;
-    const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 0, 128);
-    g.addColorStop(0, '#000'); g.addColorStop(0.6, '#666'); g.addColorStop(1, '#fff');
-    x.fillStyle = g; x.fillRect(0, 0, 4, 128); return new THREE.CanvasTexture(c);
-  })();
+  const beamTex = linearTexture(4, 128, [[0, '#000'], [0.6, '#666'], [1, '#fff']]);
   const searchGeo = new THREE.CylinderGeometry(1.2, 18, 320, 14, 1, true).translate(0, 160, 0);
   const searchlights = [[-130, -210], [55, -150], [170, -290], [-40, -330], [-230, -300]].map(([x, z], i) => {
     const m = new THREE.Mesh(searchGeo, new THREE.MeshBasicMaterial({ color: i % 2 ? '#ffffff' : '#ff3322', alphaMap: beamTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false }));
@@ -510,5 +473,5 @@ export function buildCity(scene) {
     billboard.material.opacity = bbOp * (0.86 + 0.14 * Math.sin(time * 23) * Math.sin(time * 3.1));
   }
 
-  return { setState, setFx, update, sunLight: sun, outside, billboard: { canvas: bbCanvas, texture: bbTex, mesh: billboard } };
+  return { setState, setFx, update, outside, billboard: { canvas: bbCanvas, texture: bbTex } };
 }

@@ -17,6 +17,14 @@ const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;
  */
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 
+/** Marcas de un deslizador: [[posición 0–1, texto], …] → etiquetas HTML posicionadas (texto escapado). */
+export const ticksHtml = (ticks) => ticks.map(([s, l]) => `<span style="left:${s * 100}%">${esc(l)}</span>`).join('');
+
+/** Vuelve a lanzar la animación CSS de una clase (la quita, fuerza un reflujo y la pone de nuevo). */
+export function replayAnim(el, cls) {
+  el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+}
+
 /** Hora con dos cifras: 7 → "07:00 h". */
 export const hourLabel = (h) => `${String(h).padStart(2, '0')}:00 h`;
 

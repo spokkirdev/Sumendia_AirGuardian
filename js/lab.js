@@ -9,6 +9,7 @@ import {
   makeMonitor, makeWhiteboard, makePoster, makeExitSign, makeHazard, makeAlarmPlate,
 } from './boards.js';
 import { lit } from './quality.js';
+import { mergeGeometries, radialTexture, linearTexture } from './gfx.js';
 
 export const ROOM = { x0: -9, x1: 9, z0: -6, z1: 7, h: 4.6 };
 
@@ -50,18 +51,7 @@ function bake(root) {
   });
   const out = new THREE.Group();
   for (const [m, geos] of byMat) {
-    const total = geos.reduce((s, g) => s + g.attributes.position.count, 0);
-    const merged = new THREE.BufferGeometry();
-    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) {
-      const arr = new Float32Array(total * size);
-      let off = 0;
-      for (const g of geos) {
-        const a = g.attributes[name];
-        if (a) arr.set(a.array, off);
-        off += g.attributes.position.count * size;
-      }
-      merged.setAttribute(name, new THREE.BufferAttribute(arr, size));
-    }
+    const merged = mergeGeometries(geos);
     merged.computeBoundingSphere();
     geos.forEach((g) => g.dispose());
     const mesh = new THREE.Mesh(merged, m);
@@ -89,12 +79,7 @@ function floorTexture() {
 
 // Sombra suave de contacto (sin sombras reales: una mancha difusa bajo cada mueble)
 function shadowMaterial() {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const x = c.getContext('2d');
-  const g = x.createRadialGradient(64, 64, 8, 64, 64, 64);
-  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-  const t = new THREE.CanvasTexture(c);
+  const t = radialTexture(128, [[0, 'rgba(0,0,0,1)'], [0.55, 'rgba(0,0,0,.55)'], [1, 'rgba(0,0,0,0)']], 8);
   return new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.42, depthWrite: false, color: '#000000' });
 }
 
@@ -447,7 +432,8 @@ export function buildLab(scene) {
 
   // ================================================================ objetos interactivos
   const interact = []; // { id, group, meshes, anchor, ring, light, glowMats, color }
-  const glowMat = (color) => lit({ color, emissive: color, emissiveIntensity: 0.6, flatShading: true, roughness: 0.4 });
+  // partes que brillan y laten (las anima el bucle de app.js: userData.glow)
+  const glowMat = (color) => lit({ color, emissive: color, emissiveIntensity: 0.6, flatShading: true, roughness: 0.4, userData: { glow: true } });
 
   // lightPos/lightK: posición e intensidad relativa de la luz de acento (las de pared van más
   // separadas y más suaves para no quemar la textura con un punto de brillo)
@@ -461,16 +447,18 @@ export function buildLab(scene) {
       light.position.copy(lightPos || (ringPos ? ringPos.clone().setY(1.2) : anchor.clone().setY(anchor.y - 2.2)));
       lab.add(light);
     }
-    const meshes = [];
-    group.traverse((o) => { if (o.isMesh) { o.userData.id = id; meshes.push(o); } });
-    const glowMats = [];
-    group.traverse((o) => { if (o.isMesh && o.material.userData?.glow) glowMats.push(o.material); });
+    const meshes = [], glowMats = [];
+    group.traverse((o) => {
+      if (!o.isMesh) return;
+      o.userData.id = id; meshes.push(o);
+      if (o.material.userData?.glow) glowMats.push(o.material);
+    });
     interact.push({ id, group, meshes, anchor, ring: ringPos ? ring : null, light, lightK, glowMats, color });
   }
 
   // ---------------- RELOJ (pared izquierda)
   const clock = new THREE.Group();
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.22, 32).rotateX(Math.PI / 2), Object.assign(glowMat('#ffb547'), { userData: { glow: true } }));
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.22, 32).rotateX(Math.PI / 2), glowMat('#ffb547'));
   clock.add(rim);
   const face = new THREE.Mesh(new THREE.CircleGeometry(1.12, 48), new THREE.MeshBasicMaterial({ map: makeClockFace(), color: '#d4d0c8' }));
   face.position.z = 0.115; clock.add(face);
@@ -493,16 +481,15 @@ export function buildLab(scene) {
   board.position.set(0, 1.85, -0.12); thermo.add(board);
   const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.5, 14), lit({ color: '#dff3ff', transparent: true, opacity: 0.35, roughness: 0.1 }));
   tube.position.set(0, 1.85, 0.02); thermo.add(tube);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), Object.assign(glowMat('#ff4d4d'), { userData: { glow: true } }));
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), glowMat('#ff4d4d'));
   bulb.position.set(0, 0.55, 0.02); thermo.add(bulb);
-  const liquidT = Object.assign(glowMat('#ff4d4d'), { userData: { glow: true } });
+  const liquidT = glowMat('#ff4d4d');
   const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1, 10).translate(0, 0.5, 0), liquidT);
   liquid.position.set(0, 0.6, 0.02); thermo.add(liquid);
   const cap = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 6), std('#c8d2da', { metalness: 0.6 })); cap.position.set(0, 3.12, 0.02); thermo.add(cap);
   thermo.position.set(-4.2, 0, -3.6); thermo.rotation.y = 0.35;
   lab.add(thermo);
   register('temp', thermo, new THREE.Vector3(-4.2, 3.5, -3.6), '#ff5a4d', new THREE.Vector3(-4.2, 0, -3.6), null, 0.7);
-  const THERMO_LEN = 2.45;
 
   // ---------------- ACUMULADOR EÓLICO (junto al ventanal, derecha)
   const acc = new THREE.Group();
@@ -531,7 +518,7 @@ export function buildLab(scene) {
   rotor.add(nacelle);
   const blades = new THREE.Group();
   for (let i = 0; i < 3; i++) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.02).translate(0, 0.5, 0), Object.assign(glowMat('#7cffe0'), { userData: { glow: true } }));
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.02).translate(0, 0.5, 0), glowMat('#7cffe0'));
     b.rotation.z = (i * Math.PI * 2) / 3; blades.add(b);
   }
   blades.position.z = 0.3; rotor.add(blades);
@@ -588,12 +575,7 @@ export function buildLab(scene) {
   // ---------------- BALIZAS GIRATORIAS (apagadas salvo en la simulación de crisis)
   // Cúpula emisiva + dos haces aditivos que barren la sala. Sin luces reales: solo emisivo y bloom.
   const beaconM = std('#4a0a0a', { emissive: '#ff1a1a', emissiveIntensity: 0.12, roughness: 0.35 });
-  const beamTex = (() => {
-    const c = document.createElement('canvas'); c.width = 4; c.height = 128;
-    const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 0, 128);
-    g.addColorStop(0, '#fff'); g.addColorStop(0.5, '#555'); g.addColorStop(1, '#000');
-    x.fillStyle = g; x.fillRect(0, 0, 4, 128); return new THREE.CanvasTexture(c);
-  })();
+  const beamTex = linearTexture(4, 128, [[0, '#fff'], [0.5, '#555'], [1, '#000']]);
   const beamM = new THREE.MeshBasicMaterial({ color: '#ff2a1a', alphaMap: beamTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
   const beamGeo = (len) => new THREE.ConeGeometry(len * 0.2, len, 14, 1, true).translate(0, -len / 2, 0).rotateZ(Math.PI / 2);
   const beacons = [];
@@ -630,7 +612,7 @@ export function buildLab(scene) {
   const chrome = std('#c8d2da', { metalness: 0.7, roughness: 0.3 });
   const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.06, 20), chrome); housing.position.y = 0.06; deck.add(housing);
   const btnCap = new THREE.Group(); btnCap.position.y = 0.1; deck.add(btnCap);
-  const capM = Object.assign(glowMat('#ff2a2a'), { userData: { glow: true } });
+  const capM = glowMat('#ff2a2a');
   btnCap.add(new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.15, 0.06, 20), capM));
   const capTop = new THREE.Mesh(new THREE.SphereGeometry(0.145, 20, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.42, 1), capM);
   capTop.position.y = 0.03; btnCap.add(capTop);
@@ -677,7 +659,7 @@ export function buildLab(scene) {
     lab, interact, obstacles,
     parts: {
       spots, // { cork, holo, led, gauge, monitors }: THREE.Sphere de cada lienzo vivo
-      hand, liquid, THERMO_LEN, thermoY, fill, tankH, swirl, blades, gauge, led, cork, holo, liquidM: liquidT,
+      hand, liquid, thermoY, fill, tankH, swirl, blades, gauge, led, cork, holo, liquidM: liquidT,
       monitors: [monA, monB], windowLight, rackLeds: [ledA, ledB],
       // simulación de crisis
       alarm: { lid: safetyLid, cap: btnCap, beacons, beaconM, beamM },
