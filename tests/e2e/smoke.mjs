@@ -144,8 +144,72 @@ try {
     await page.evaluate('document.querySelector(".hud-travel").classList.add("open"); true');
     await page.click('.hud-travel [data-go="board"]');
     await page.waitFor('Math.hypot(__ag.camera.position.x - 4.3, __ag.camera.position.z - 1.4) < 0.05', { timeout: 30000, what: 'viaje a la corchera' });
+
+    // lienzos: mirando por el ventanal, un cambio redibuja el LED (se ve) pero no la corchera (no se ve)
+    await page.evaluate('__ag.view([0, 1.65, -0.6], [0, 2.6, -30]); true');
+    await page.waitFor('!Object.values(__ag.boards.dirty).includes(true) || !__ag.boards.dirty.led', { what: 'lienzos al día' });
+    const c0 = await page.evaluate('__ag.boards.draws.cork');
+    await page.evaluate('__ag.setParams({ temp: 30 }, "panel"); true');
+    await page.waitFor('!__ag.boards.dirty.led', { what: 'LED redibujado' });
+    const c1 = await page.evaluate('({ n: __ag.boards.draws.cork, dirty: __ag.boards.dirty.cork })');
+    assert(c1.n === c0 && c1.dirty, `la corchera no debería redibujarse fuera de la vista: ${JSON.stringify(c1)} (antes ${c0})`);
+    await page.evaluate('__ag.view([4.3, 1.85, 1.4], [9, 2.4, 1.4]); true');
+    await page.waitFor(`__ag.boards.draws.cork > ${c0} && !__ag.boards.dirty.cork`, { what: 'corchera redibujada al mirarla' });
     noProblems(page);
     await page.close();
+  });
+
+  await test('progreso: se guarda, sobrevive a recargar y se puede borrar', async () => {
+    const page = await openPage(chrome.browser);
+    const READY = 'window.__ag && document.getElementById("loading").classList.contains("done")';
+    const open = async () => { await page.goto(`${base}?debug`); await page.waitFor(READY, { timeout: 90000, what: 'laboratorio listo' }); };
+    await open();
+    await page.evaluate('localStorage.removeItem("ag-progress"); true');
+    await open();
+    await page.evaluate('__ag.enter("free"); __ag.setParams({ iws: 300 }, "panel"); __ag.setParams({ hour: 3, temp: -5, iws: 0.9 }, "panel"); true');
+    const read = '({ leaves: __ag.store.discovered.size, missions: document.getElementById("missionCount").textContent, hud: document.getElementById("leafCount").textContent })';
+    const before = await page.evaluate(read);
+    assert(before.leaves >= 3 && !before.missions.startsWith('0/'), `progreso inicial inesperado: ${JSON.stringify(before)}`);
+    await open();
+    const after = await page.evaluate(read);
+    assert(JSON.stringify(after) === JSON.stringify(before), `no sobrevive a recargar: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+    // borrar en dos pasos
+    await page.evaluate('__ag.enter("free"); true');
+    await page.waitFor('__ag.mode === "free"', { what: 'modo inmersivo' });
+    await page.click('#progressReset');
+    assert(await page.evaluate('document.getElementById("progressReset").classList.contains("armed") && __ag.store.discovered.size > 1'), 'el primer clic no debe borrar');
+    await page.click('#progressReset');
+    await page.waitFor('__ag.store.discovered.size === 1 && document.getElementById("missionCount").textContent.startsWith("0/")', { what: 'progreso borrado' });
+    const stored = await page.evaluate('JSON.parse(localStorage.getItem("ag-progress") || "null")');
+    assert(stored === null || (stored.done.length === 0 && stored.leaves.length <= 1), `almacenamiento sin borrar: ${JSON.stringify(stored)}`);
+    noProblems(page);
+    await page.close();
+  });
+
+  if (DIR) await test('sin conexión (versión compilada): funciona tras la primera visita', async () => {
+    // servidor propio (otro origen, así el service worker no afecta al resto de pruebas) que se apaga
+    const own = await startServer({ dir: DIR });
+    const page = await openPage(chrome.browser, { serviceWorker: true });
+    const READY = 'window.__ag && document.getElementById("loading").classList.contains("done")';
+    try {
+      await page.goto(`${own.url}?debug`);
+      await page.waitFor(READY, { timeout: 90000, what: 'laboratorio listo' });
+      await page.waitFor('navigator.serviceWorker.controller !== null', { timeout: 30000, what: 'service worker activo' });
+      own.stop();
+      let down = false;
+      for (let i = 0; i < 50 && !down; i++) { down = await fetch(own.url).then(() => false, () => true); if (!down) await sleep(200); }
+      assert(down, 'el servidor sigue respondiendo');
+      await page.goto(`${own.url}?debug`);
+      await page.waitFor(READY, { timeout: 90000, what: 'laboratorio sin conexión' });
+      const st = await page.evaluate('({ fatal: !document.getElementById("fatal").hidden, lead: document.getElementById("leadTitle").textContent.length, pm: __ag.state.pm })');
+      assert(!st.fatal && st.lead > 10 && st.pm > 0, `sin conexión no arranca: ${JSON.stringify(st)}`);
+      await page.evaluate('__ag.enter("guided"); true');
+      await page.waitFor('__ag.mode === "guided" && !document.getElementById("panel").hidden', { what: 'modo guiado sin conexión' });
+      noProblems(page);
+    } finally {
+      own.stop();
+      await page.close();
+    }
   });
 
   await test('pérdida y recuperación del contexto WebGL', async () => {

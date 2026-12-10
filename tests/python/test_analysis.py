@@ -84,3 +84,15 @@ def test_semilla_fija(df):
     a, b = analyze.train(df), analyze.train(df)
     assert a["nodes"] == b["nodes"]
     assert np.isclose(a["metrics"]["mae"], b["metrics"]["mae"])
+
+
+def test_error_por_microclima(trained):
+    """leaf_error cubre todas las hojas, reparte todas las horas de prueba y reproduce el MAE global."""
+    m = trained
+    leaves = {str(i) for i, n in enumerate(m["nodes"]) if n["f"] == -1}
+    le = m["leaf_error"]
+    assert set(le) == leaves
+    assert sum(e["n"] for e in le.values()) == m["split"]["test_rows"]
+    assert all((e["mae"] is None) == (e["n"] == 0) for e in le.values())
+    weighted = sum(e["n"] * e["mae"] for e in le.values() if e["n"]) / m["split"]["test_rows"]
+    assert abs(weighted - m["metrics"]["mae"]) < 0.1  # redondeo a 1 decimal por hoja

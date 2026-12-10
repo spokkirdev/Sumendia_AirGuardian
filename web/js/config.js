@@ -5,6 +5,9 @@
 /** Datos del modelo en JSON: alternativa si data/model.js no ha cargado (o una API propia, misma forma). */
 export const DATA_URL = 'data/model.json';
 
+/** Horas de prueba mínimas para fiarse del error de un microclima; por debajo se usa el MAE global. */
+export const LEAF_ERROR_MIN_HOURS = 30;
+
 /** Escenario inicial al entrar al laboratorio. */
 export const INITIAL = { hour: 15, temp: 14, iws: 5.4 };
 

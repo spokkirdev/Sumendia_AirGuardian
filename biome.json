@@ -3,6 +3,7 @@
   "files": {
     "includes": [
       "web/js/**/*.js",
+      "web/sw.js",
       "tests/**/*.mjs",
       "!web/vendor"
     ]

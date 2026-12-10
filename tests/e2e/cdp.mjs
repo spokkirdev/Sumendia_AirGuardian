@@ -110,7 +110,11 @@ function connect(wsUrl) {
 }
 
 /** Abre una pestaña y devuelve utilidades: evaluar, esperar, pulsar, capturar y errores recogidos. */
-export async function openPage(browser, { mobile = null, intercept = null } = {}) {
+/**
+ * Abre una pestaña. serviceWorker: false (por defecto) hace que sus peticiones se salten el service
+ * worker de la versión compilada, para que la intercepción de red y cada prueba sean independientes.
+ */
+export async function openPage(browser, { mobile = null, intercept = null, serviceWorker = false } = {}) {
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
   const send = (m, p) => browser.send(m, p, sessionId);
@@ -139,6 +143,7 @@ export async function openPage(browser, { mobile = null, intercept = null } = {}
   await send('Runtime.enable');
   await send('Log.enable');
   await send('Network.enable');
+  if (!serviceWorker) await send('Network.setBypassServiceWorker', { bypass: true });
   await send('Page.enable');
   if (intercept) await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
   if (mobile) {

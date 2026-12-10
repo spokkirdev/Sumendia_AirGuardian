@@ -44,7 +44,7 @@ CSV_SHA256 = "34da912a99e1f6327ce28cddcec8deb28a80295e8d3065057dc51387f8fe2670"
 
 # Versión del contrato de datos con la web: subirla cuando cambie algo que lee el frontend (claves,
 # formato de los nodos, variables) y, a la vez, SCHEMA_VERSION en web/js/contract.js.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: model.leaf_error (error de prueba por hoja)
 
 FEATURES = ["hour", "TEMP", "Iws"]
 TARGET = "pm2.5"
@@ -252,6 +252,17 @@ def train(df: pd.DataFrame) -> dict:
         m = (yte.values >= lo) & (yte.values < hi)
         err_by_band.append({"lo": lo, "hi": hi, "n": int(m.sum()), "mae": round(float(abs_err[m].mean()), 1)})
 
+    # error por microclima: MAE del periodo de prueba en cada hoja. Así la web puede decir «en este
+    # escenario el árbol suele fallar ±X» en lugar del MAE global. Con pocas horas de prueba la cifra
+    # es poco fiable: la web recurre al MAE global por debajo de un mínimo (config.js).
+    leaf_of_test = model.apply(Xte)
+    leaves = [i for i in range(model.tree_.node_count) if model.tree_.children_left[i] == -1]
+    leaf_error = {}
+    for leaf in leaves:
+        m = leaf_of_test == leaf
+        mae = round(float(abs_err[m].mean()), 1) if m.any() else None
+        leaf_error[str(leaf)] = {"n": int(m.sum()), "mae": mae}
+
     # muestra para el gráfico real vs predicho (1 de cada 12 h)
     sample = test_df.iloc[::12]
     scatter = [
@@ -287,6 +298,7 @@ def train(df: pd.DataFrame) -> dict:
             "test_mean": round(float(yte.mean()), 1),
             "mae_by_band": err_by_band,
         },
+        "leaf_error": leaf_error,
         "scatter": scatter,
     }
 

@@ -100,13 +100,23 @@ export default {
     window: 'Ventanal', iws: 'Acumulador', alarm: 'Botón rojo', board: 'Corchera',
     paper: 'Periódico', tree: 'Holo-árbol', hour: 'Reloj', temp: 'Termómetro',
   },
+  progress: {
+    reset: 'Borrar progreso',
+    confirm: '¿Borrar misiones y microclimas? Pulsa otra vez',
+    cleared: 'Progreso borrado: empiezas de cero',
+  },
   hud: {
     delta: (d) => `${d > 0 ? '▲ +' : '▼ −'}${fmt(Math.abs(d))} µg/m³ ${d > 0 ? 'más turbio' : 'más limpio'}`,
     extrapolates: 'fuera de lo habitual: el modelo extrapola',
     usual: { temp: (r) => `habitual ${fmt(r.p5)} a ${fmt(r.p95)} °C`, iws: (r) => `habitual ${fmt(r.p5, 1)} a ${fmt(r.p95)}` },
     panelValue: { hour: (h) => hourLabel(h), temp: (t) => `${fmt(t, 1)} °C`, iws: (w) => `${fmt(w, w < 10 ? 1 : 0)} m/s acum.` },
     paramValue: { hour: (h) => hourLabel(h), temp: (t) => `${fmt(t, 1)} °C`, iws: (w) => fmt(w, w < 10 ? 1 : 0) },
-    live: (pm, band) => `${fmt(pm)} µg/m³ · ${band}`,
+    live: (pm, band, err) => `${fmt(pm)} µg/m³ · ${band} · ±${fmt(err)}`,
+    // error típico del árbol en el microclima actual (o el global si hay pocos datos de prueba)
+    maeLabel: (local) => (local ? 'aquí' : '(MAE)'),
+    maeTitle: (e, global) => (e.local
+      ? `En el periodo de prueba, cuando el árbol caía en este microclima (${fmt(e.n)} horas) se equivocaba de media ±${fmt(e.mae)} µg/m³. Error medio global: ±${fmt(global)}.`
+      : `Este microclima apenas aparece en el periodo de prueba (${fmt(e.n)} horas): se muestra el error medio global (MAE).`),
   },
   toasts: {
     newLeaf: (n, total) => `Nuevo microclima descubierto (${n}/${total})`,
@@ -191,7 +201,7 @@ export default {
     holoTitle: 'Cómo piensa el modelo',
     holoSub: (depth, leaves, mae) => `Árbol de decisión · ${depth} preguntas · ${leaves} microclimas · MAE ${fmt(mae, 1)} µg/m³`,
     holoRule: (rule) => `Microclima activo: ${rule}`,
-    holoBasis: (n, found, total) => `Basado en ${fmt(n)} horas de entrenamiento con condiciones parecidas · descubiertos ${found}/${total}`,
+    holoBasis: (n, err, found, total) => `Basado en ${fmt(n)} horas de entrenamiento con condiciones parecidas · ${err.local ? `error típico aquí ±${fmt(err.mae)}` : 'pocos datos de prueba'} · descubiertos ${found}/${total}`,
     ledAlert: '⚠ ALERTA · EPISODIO DE CONTAMINACIÓN',
     ledNormal: 'PM2.5 ESTIMADO · PEKÍN',
     whiteboard: {

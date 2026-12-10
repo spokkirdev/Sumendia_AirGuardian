@@ -96,6 +96,8 @@ La misma web funciona en un ordenador potente, en un portátil modesto y en el m
 - **Lo que cambia por nivel.** Alta: resolución completa, brillo (bloom), silueta del objeto destacado, luces de acento y todas las partículas. Media: resolución y brillo reducidos, silueta a media resolución, ~60 % de partículas, sin desenfoques de fondo en la interfaz y como mucho 60 FPS. Baja: sin posprocesado, materiales más simples (Lambert), sin luces de acento, ~30 % de partículas, menos coches y menos capas de bruma. La ciudad sigue reflejando la estimación igual en los tres niveles.
 - **Siempre.** Three.js minificado (725 kB en vez de 2,1 MB), montañas y calles fusionadas (≈50 llamadas de dibujo menos), shaders compilados mientras se lee el periódico, sin dibujar la escena mientras el periódico la tapa, y el HUD y las etiquetas solo tocan el DOM cuando cambia un valor.
 - **Táctil.** En el modo inmersivo aparece un joystick (abajo a la izquierda) para caminar; al fondo, se corre. Se mira arrastrando y se usa un objeto tocándolo. En pantallas pequeñas, las misiones, los ajustes e «Ir a» se pliegan en una columna a la derecha; en horizontal, la tarjeta del modo guiado pasa a ser una hoja lateral y el objeto se encuadra a su izquierda.
+- **Sin conexión.** La versión publicada (`dist/`) guarda lo necesario en la primera visita y después funciona sin red, útil para presentaciones. En desarrollo (`web/`) no se activa, para no servir archivos viejos.
+- **Pizarras bajo demanda.** Las pizarras y pantallas solo se redibujan cuando están a la vista (o ampliadas).
 - **Como aplicación.** Incluye un manifiesto web: desde el navegador del móvil o del ordenador se puede «Instalar» o «Añadir a pantalla de inicio» (en la versión publicada o en `localhost`).
 
 ### Controles
@@ -140,6 +142,8 @@ Las pruebas verifican, entre otras cosas, que la estimación de la web coincide 
 ```
 air-guardian/
 ├── EXPLICACION.md           # manual de arquitectura: cómo está construido todo y por qué
+├── CHANGELOG.md             # cambios visibles por entrega
+├── docs/adr/                # decisiones de arquitectura (por qué el proyecto es como es)
 ├── pyproject.toml · uv.lock · .python-version
 ├── analysis/analyze.py      # limpieza, patrones, modelo, MAE y exportación
 ├── serve.py                 # servidor local (--port, --no-browser, --lan, --dir)
@@ -170,6 +174,8 @@ air-guardian/
     ├── js/view.js · rig.js · collision.js · input.js   # render, cámara, colisiones, teclado/ratón/táctil
     ├── js/hud.js · panel.js · guide.js · missions.js · labels.js · toast.js   # interfaz del laboratorio
     ├── js/data-source.js    # de dónde salen los datos (model.js o, si falta, model.json)
+    ├── js/progress.js       # progreso guardado solo en el navegador
+    ├── sw.js                # service worker (sin conexión; solo en la versión compilada)
     ├── js/util.js · touch.js # utilidades compartidas y detección táctil
     ├── js/contract.js       # versión del esquema de datos y validación al arrancar
     ├── js/features.js       # registro de variables (rango, escala, marcas, icono)
@@ -207,7 +213,8 @@ Otros patrones que recoge la portada:
 
 R² = 0,15. El árbol mejora un 7,6 % a la media, pero el error sigue siendo alto: capta tendencias, no episodios. Por tramos de valor real, el MAE es 26 µg/m³ entre 75 y 150, y 131 µg/m³ por encima de 150.
 
-- **En la web:** el árbol se exporta como lista de nodos (variable, umbral, hijos y valor) y se recorre en JavaScript con la misma regla que scikit-learn (`x <= umbral` → izquierda). La estimación de la web coincide exactamente con la de Python. El HUD muestra siempre el margen ± MAE.
+- **Error por microclima:** el error no es igual en todas las hojas. En el periodo de prueba va de **±9,6 µg/m³** (mañana tras un frente del noroeste, estimación 18) a **±117,5** (noche de invierno en calma, estimación 184, la más alta); la mediana de las 27 hojas con al menos 30 horas de prueba es ±52,5. El modelo es fiable cuando el aire está limpio y muy poco fiable en los episodios graves.
+- **En la web:** el árbol se exporta como lista de nodos (variable, umbral, hijos y valor) y se recorre en JavaScript con la misma regla que scikit-learn (`x <= umbral` → izquierda). La estimación de la web coincide exactamente con la de Python. El HUD muestra el **error típico del microclima actual** («± 57 aquí»; al pasar el ratón se explica) y, si esa hoja tiene menos de 30 horas de prueba, el MAE global.
 - **Entradas plausibles:** la interfaz señala el rango habitual (percentiles 5–95) de cada variable. Hora: 0–23. Temperatura: −7 a 30 °C (registrado: −19 a 42). Iws: 0,9 a 114 (registrado: 0,45 a 565), en escala logarítmica. Si se sale del 1–99 %, avisa de que el modelo extrapola.
 
 ### Cómo se traduce la estimación en la ciudad
@@ -228,6 +235,7 @@ La hora mueve el sol, la noche y las luces de la ciudad. El viento mueve la deri
 ## Limitaciones
 
 - **Poder predictivo bajo.** Con tres variables, el árbol explica el 15 % de la varianza. Faltan factores clave como el punto de rocío, la presión, la dirección del viento, la lluvia, la estación o la persistencia de la contaminación de la hora anterior.
+- **Más error justo donde importa.** En el microclima más turbio (noches de invierno en calma) el árbol se equivoca de media ±117,5 µg/m³, casi el doble que el error global. La web lo muestra en el HUD en lugar de ocultarlo tras una media.
 - **Árbol escalonado.** Con 32 hojas, la estimación salta por escalones. Algunos cambios de un parámetro no mueven nada y otros mueven mucho. La corchera lo enseña a propósito.
 - **Iws es acumulado.** Mide cuánto tiempo y con qué fuerza ha soplado el viento en la misma dirección, no la velocidad instantánea. Se reinicia al cambiar la dirección. Las combinaciones que propone la interfaz no son necesariamente físicas.
 - **Combinaciones poco observadas.** Algunas combinaciones, como 38 °C a las 3 h con Iws 300, apenas existen en los datos. La estimación sigue siendo la de la hoja del árbol, sin más información.
@@ -238,7 +246,7 @@ La hora mueve el sol, la noche y las luces de la ciudad. El viento mueve la deri
 
 ## Seguridad, privacidad y robustez
 
-- **Sin datos personales.** La web no tiene formularios, cuentas ni analítica, y no envía nada a ningún servidor. Solo guarda en el navegador la calidad gráfica elegida.
+- **Sin datos personales.** La web no tiene formularios, cuentas ni analítica, y no envía nada a ningún servidor. Solo guarda en el propio navegador (`localStorage`) la calidad gráfica elegida y el progreso del juego (misiones y microclimas descubiertos), que se puede borrar desde el panel de misiones.
 - **Sin terceros.** Three.js y las fuentes se sirven desde el propio sitio (antes, Google Fonts recibía la IP de cada visitante). Una política de seguridad de contenidos (CSP) solo permite recursos propios.
 - **Integridad.** El CSV descargado se comprueba con su huella SHA-256 y three.js con `web/vendor/three/SHA256SUMS` (coincide con el paquete oficial de npm).
 - **Fallos controlados.** Sin WebGL, el periódico sigue funcionando y el laboratorio explica por qué no se puede abrir. Si falta un archivo o hay un error al arrancar, aparece un aviso con la opción de recargar. Si el navegador reinicia la tarjeta gráfica, la escena se pausa y se recupera.
@@ -263,3 +271,4 @@ La hora mueve el sol, la noche y las luces de la ciudad. El viento mueve la deri
 - Datos: Song Chen, *Beijing PM2.5 Data*, UCI Machine Learning Repository, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). DOI 10.24432/C5JS49.
 - [three.js](https://threejs.org) r186, licencia MIT (`web/vendor/three/LICENSE`).
 - Fuentes (Libre Franklin, Playfair Display, Source Serif 4, UnifrakturMaguntia, Caveat), de Google Fonts, incluidas en `web/fonts/` con licencia SIL OFL 1.1 (`web/fonts/OFL.txt`).
+- **Licencia del código de Air Guardian: pendiente de decidir por el equipo** (no hay archivo `LICENSE`, así que por defecto el código no es de uso libre). Antes de compartirlo fuera, elegir una (por ejemplo, MIT si se quiere abierto, o una licencia propietaria si es de la empresa) y añadir `LICENSE`.

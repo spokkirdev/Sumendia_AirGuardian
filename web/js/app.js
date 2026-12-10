@@ -6,7 +6,7 @@
 //   view.js   render y calidad      rig.js  cámara y movimiento      input.js  teclado, ratón, táctil
 //   guide.js  modo guiado           labels.js etiquetas flotantes     crisis.js simulación de crisis
 import * as THREE from 'three';
-import { smogLevel, sliderFromIws } from './model.js';
+import { smogLevel, sliderFromIws, LEAVES } from './model.js';
 import { FEATURES } from './features.js';
 import { INITIAL } from './config.js';
 import { T } from './i18n/index.js';
@@ -21,7 +21,8 @@ import { createView } from './view.js';
 import { createRig } from './rig.js';
 import { createInput } from './input.js';
 import { createHud, createQualityMenu } from './hud.js';
-import { createMissions } from './missions.js';
+import { createMissions, MISSION_IDS, SEEN_IDS } from './missions.js';
+import { browserStorage, loadProgress, saveProgress, clearProgress } from './progress.js';
 import { createLabels, LABELS, labelValue } from './labels.js';
 import { createPanel, PANELS } from './panel.js';
 import { createGuide, CRISIS_VIEW } from './guide.js';
@@ -36,15 +37,31 @@ const canvas = $('scene');
 let mode = null;  // 'free' (inmersivo) | 'guided' (guiado) · null mientras se ve el periódico
 let inLab = false;
 let city, labApi, crisis, labels; // se crean cuando las fuentes están listas (ready)
-let boardsDirty = true, hovered = null, pickables = [];
+let hovered = null, pickables = [];
+// Lienzos vivos (texturas canvas): se marcan como sucios al cambiar el estado y se redibujan en el
+// bucle solo si se ven (o están ampliados). Mirando por el ventanal no se dibuja la corchera.
+const BOARDS = ['cork', 'holo', 'led', 'gauge', 'monitors'];
+const dirty = Object.fromEntries(BOARDS.map((k) => [k, true]));
+const boardDraws = Object.fromEntries(BOARDS.map((k) => [k, 0])); // contador (pruebas y depuración)
+const markBoards = () => { for (const k of BOARDS) dirty[k] = true; };
 
-const store = createStore(INITIAL);
+// progreso guardado en este navegador (misiones, objetos ampliados y microclimas; nada sale del equipo)
+const storage = browserStorage();
+const saved = loadProgress(storage, { missions: MISSION_IDS, seen: SEEN_IDS, leaves: LEAVES });
+const saveNow = () => saveProgress(storage, { ...missions.snapshot(), leaves: store.discovered });
+
+const store = createStore(INITIAL, { discovered: saved.leaves });
 const S = store.S;
-const view = createView(canvas, { onRestored: () => { boardsDirty = true; } });
+const view = createView(canvas, { onRestored: markBoards });
 const { scene, camera, silhouette } = view;
 const rig = createRig(camera, { room: ROOM, obstacles: () => labApi?.obstacles ?? [], baseFov: () => view.baseFov, reduceMotion });
 const hud = createHud({ store });
-const missions = createMissions({ store, onAllDone: () => { $('cert').hidden = false; input.exitLock(); } });
+const missions = createMissions({
+  store, initial: saved, onChange: saveNow,
+  onAllDone: () => { $('cert').hidden = false; input.exitLock(); },
+  onReset: () => { clearProgress(storage); store.discovered.clear(); store.setParams({}, 'init'); },
+});
+store.subscribe((_S, ev) => { if (ev.newLeaf) saveNow(); });
 const input = createInput({
   canvas, rig,
   state: () => ({ inLab, mode, crisis: !!crisis?.active, panelOpen: !!panel.param, zoomOpen: panel.zoomOpen }),
@@ -81,7 +98,7 @@ const panel = createPanel({
 });
 const guide = createGuide({ camera, rig, panel, isGuided: () => mode === 'guided' });
 const qualityMenu = createQualityMenu({ onOpen: () => input.exitLock() });
-store.subscribe(() => { boardsDirty = true; }); // pizarras y monitores se redibujan en el bucle
+store.subscribe(markBoards); // pizarras y monitores se redibujan en el bucle (si se ven)
 
 function resize() {
   view.resize();
@@ -111,12 +128,12 @@ const ready = fontsReady.then(() => {
     colors: Object.fromEntries(labApi.interact.map((i) => [i.id, i.color])),
     getMode: () => mode,
     complete: missions.complete,
-    markDirty: () => { boardsDirty = true; },
+    markDirty: markBoards,
     viewWindow: () => { rig.cancelTween(); guide.frame(CRISIS_VIEW); },
     onStart: () => {
       input.exitLock(); input.reset(); input.forgetLock(); rig.stop();
       panel.hide(); $('zoom').hidden = true; $('cert').hidden = true;
-      hovered = null; boardsDirty = true;
+      hovered = null; markBoards();
     },
     onEnd: (m) => { if (m) setMode(m); },
   });
@@ -214,6 +231,14 @@ const clock = new THREE.Timer();
 const vis = { smog: 0.45, hour: 15, wind: 0, liquid: 0, pm: 0 }; // valores suavizados hacia el estado
 const WHITE = new THREE.Color('#ffffff');
 let selId, hintOn = null, cursorNow = '', lastT = 0, lastBoards = -Infinity, warm = 0;
+const frustum = new THREE.Frustum(), projView = new THREE.Matrix4();
+const drawBoard = {
+  cork: (P) => P.cork.draw(S),
+  holo: (P) => P.holo.draw(S, store.discovered),
+  led: (P) => P.led.draw(S.pm, crisis.active && crisis.phase !== 'win' && crisis.phase !== 'summary'),
+  gauge: (P) => P.gauge.draw(S.iws),
+  monitors: (P) => P.monitors.forEach((m) => m.draw(S)),
+};
 const setCursor = (c) => { if (c !== cursorNow) { cursorNow = c; canvas.style.cursor = c; } };
 const isHot = (id) => hovered === id || selId === id;
 const isGuideStop = (id) => mode === 'guided' && selId === id; // su etiqueta sobra: la tarjeta ya lo nombra
@@ -292,13 +317,16 @@ function loop(now = performance.now()) {
   }
 
   // --- pizarras y pantallas (como mucho cada Q.boardsEvery s)
-  if (boardsDirty && time - lastBoards > Q.boardsEvery) {
-    boardsDirty = false; lastBoards = time;
-    P.cork.draw(S);
-    P.holo.draw(S, store.discovered);
-    P.led.draw(S.pm, crisis.active && crisis.phase !== 'win' && crisis.phase !== 'summary');
-    P.gauge.draw(S.iws);
-    P.monitors.forEach((m) => m.draw(S));
+  if (time - lastBoards > Q.boardsEvery && BOARDS.some((b) => dirty[b])) {
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    let drew = false;
+    for (const b of BOARDS) {
+      if (!dirty[b] || !(panel.zoomed === b || (inLab && frustum.intersectsSphere(P.spots[b])))) continue;
+      dirty[b] = false; drew = true; boardDraws[b]++;
+      drawBoard[b](P);
+    }
+    if (drew) lastBoards = time;
   }
 
   // --- interfaz (solo se toca el DOM cuando el valor cambia)
@@ -333,5 +361,6 @@ if (DEBUG) window.__ag = {
   view: (pos, at) => rig.viewAt(pos, at),
   get mode() { return mode; },
   vis,
+  boards: { draws: boardDraws, dirty },
   crisis: () => crisis,
 };

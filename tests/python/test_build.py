@@ -77,3 +77,27 @@ def test_manifiesto(dist):
     on_disk = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()} - {"build-manifest.json"}
     assert set(manifest["files"]) == on_disk
     assert re.fullmatch(r"[0-9a-f]{10}", manifest["version"])
+
+
+def test_sin_conexion(dist, root):
+    """La compilación marca index.html y rellena sw.js; la precarga apunta a archivos reales."""
+    out, manifest = dist
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert f'<meta name="ag-build" content="{manifest["version"]}">' in html
+    sw = (out / "sw.js").read_text(encoding="utf-8")
+    assert f"const VERSION = '{manifest['version']}';" in sw
+    assert "__AG_" not in sw
+    pre = manifest["precache"]
+    assert pre[:2] == ["./", "./data/model.json"] and len(pre) == len(set(pre))
+    for ref in pre[2:]:
+        if "?v=" not in ref:  # iconos del manifiesto (el navegador los pide sin huella)
+            assert ref[2:] in manifest["files"], ref
+            continue
+        rel, v = ref[2:].split("?v=")
+        assert manifest["files"][rel] == v, ref
+    assert "./icon.svg" in pre
+    assert f"./{build.THREE}?v={manifest['files'][build.THREE]}" in pre
+    assert not any("three.module.js" in r or "three.core.js" in r for r in pre)
+    # en desarrollo (web/) el service worker no está marcado ni rellenado: main.js no lo registra
+    assert "ag-build" not in (root / "web" / "index.html").read_text(encoding="utf-8")
+    assert "__AG_VERSION__" in (root / "web" / "sw.js").read_text(encoding="utf-8")

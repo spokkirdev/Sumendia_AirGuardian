@@ -69,3 +69,12 @@ test('curvas: 24 horas y valores del árbol', () => {
   assert.equal(c.length, 24);
   assert.ok(c.every((v) => m.LEAVES.some((i) => NODES[i].v === v)));
 });
+
+test('leafError: error de la hoja o, con pocos datos de prueba, el global', () => {
+  const LE = AG_DATA.model.leaf_error;
+  for (const leaf of m.LEAVES) {
+    const e = m.leafError(leaf), raw = LE[leaf];
+    if (raw.n >= 30 && raw.mae !== null) assert.deepEqual(e, { mae: raw.mae, n: raw.n, local: true });
+    else assert.deepEqual(e, { mae: m.MAE, n: raw.n, local: false });
+  }
+});

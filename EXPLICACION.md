@@ -130,9 +130,9 @@ main.js ──► newspaper.js ──► model.js, util.js, i18n
 model.js ──► data-source.js (loadData), contract.js (validate), config.js, i18n/index.js
 features.js ──► model.js, config.js                    (registro de variables)
 store.js ──► features.js                               (estado único; sin DOM ni three.js)
-collision.js                                           (sin dependencias)
+collision.js · progress.js · data-source.js            (sin dependencias)
 
-app.js  ──► store.js, view.js, rig.js, input.js, hud.js, missions.js, labels.js, panel.js, guide.js
+app.js  ──► store.js, view.js, rig.js, input.js, hud.js, missions.js, labels.js, panel.js, guide.js, progress.js
         ──► city.js ──► quality.js, three
         ──► lab.js  ──► boards.js ──► model.js, i18n, three
                     ──► quality.js
@@ -278,10 +278,13 @@ Se calculan agregados que luego pintan el periódico y la corchera:
     "max_depth": 5, "n_leaves": 32,
     "nodes": [ {"f":2,"t":13.845,"l":1,"r":32,"v":98.83,"n":33405}, ... ],
     "importances": {"hour":0.074,"TEMP":0.203,"Iws":0.723},
-    "split": {...}, "metrics": {...}, "scatter": [[real, predicho], ...]
+    "split": {...}, "metrics": {...}, "scatter": [[real, predicho], ...],
+    "leaf_error": { "9": {"n": 149, "mae": 117.5}, "54": {"n": 147, "mae": 9.6}, ... }   // error de prueba por hoja
   }
 }
 ```
+
+`leaf_error` (desde la versión 2 del esquema) guarda, para cada hoja, cuántas horas del periodo de prueba cayeron en ella y su MAE. Sirve para mostrar el **error típico del microclima actual** en lugar del MAE global: va de ±9,6 a ±117,5 µg/m³ según la hoja. Con menos de 30 horas de prueba (`config.LEAF_ERROR_MIN_HOURS`) la web usa el global (`leafError()` en `model.js`).
 
 `meta` identifica el contrato: la **versión del esquema** (la web rechaza otra), la huella del CSV con el que se entrenó y las versiones de las bibliotecas. No lleva fecha a propósito: con los mismos datos, regenerar produce exactamente los mismos bytes.
 
@@ -326,6 +329,8 @@ export function predictVector(x) {          // x en el orden de DATA.model.featu
 `analyze.py` declara `SCHEMA_VERSION` y `web/js/contract.js` declara la misma `SCHEMA_VERSION` y las variables que la web sabe representar (`SUPPORTED_FEATURES`). Al cargar, `model.js` llama a `validate(DATA)`, que comprueba la versión, las claves de primer nivel, las variables, la forma de cada nodo (hijos dentro del array y siempre posteriores al padre, así que no puede haber ciclos), los rangos y el MAE. Si algo falla, lanza un error con `agKind = 'data'` y `boot.js` muestra el aviso «datos incompatibles» con la lista de problemas, en vez de una escena rota a medias.
 
 Hay dos redes de seguridad que vigilan que los dos lados no se separen: una prueba de pytest lee `contract.js` y exige que su versión y sus variables coincidan con las de `analyze.py`, y una prueba E2E sirve un `model.js` con `schema_version: 99` y espera el aviso.
+
+**Historial:** v1 (fase 3) introdujo `meta`; v2 (fase 5), `model.leaf_error`, que `validate` exige para cada hoja.
 
 **Cuándo subir la versión:** cuando cambie algo que lee el frontend (renombrar o quitar claves, cambiar el formato de los nodos, cambiar las variables). Añadir claves nuevas que la web no usa no lo exige.
 
@@ -594,6 +599,7 @@ Sección 12.
 | `guide.js` | `STOPS` (8 paradas), flechas, puntos, encuadre sobre la tarjeta (`frame`), parada más cercana | `createGuide({...})` → `{ go, goId, step, frame, nearest, current }` |
 | `missions.js` + `toast.js` | 7 misiones (escuchan el estado), certificado y cola de avisos | `createMissions({ store, onAllDone })` → `{ complete, seen, setCollapsed }` |
 | `labels.js` | Etiquetas flotantes (3D → 2D) y su valor actual | `createLabels({...})` → `{ update }` · `labelValue(id, store)` |
+| `progress.js` | Progreso guardado solo en el navegador (`localStorage`), validado al leer; sin DOM | `loadProgress`, `saveProgress`, `clearProgress`, `browserStorage` |
 
 `window.__ag` (puerta de depuración, sección 15) también se monta en `app.js`.
 
@@ -816,6 +822,7 @@ Cada cambio emite un evento (`onQualityChange`) que `app.js` aplica en `applyQua
 - **Fusión de geometrías** (edificios, montañas, calles, mobiliario horneado) e **instanciado** (árboles).
 - **No dibujar** mientras el periódico tapa la escena.
 - **Precompilar shaders** durante la lectura del periódico.
+- **Pizarras solo si se ven.** Cada lienzo vivo (corchera, holo-árbol, LED, manómetro, monitores) tiene su marca de «sucio» y una esfera envolvente (`parts.spots`, calculada en `lab.js` antes del horneado). Al cambiar el estado se marcan todos, pero el bucle solo redibuja los que intersecan el campo de visión de la cámara (`THREE.Frustum`) o están ampliados en el zoom. Mirando por el ventanal, la corchera (2048×1280) no se redibuja; se pone al día al mirarla.
 - **Cero escrituras redundantes en el DOM**: el HUD y las etiquetas comparan con el último valor antes de escribir (escribir en el DOM puede forzar recálculos de estilo y layout).
 - **Cero reservas de memoria por fotograma** en los bucles calientes (vectores y colores reutilizados), para no provocar pausas del recolector de basura.
 - **Límite de 60 FPS** en media/baja: en pantallas de 120–144 Hz se ahorra la mitad de trabajo y batería.
@@ -883,7 +890,9 @@ Ratón, dedo y lápiz generan los mismos eventos (`pointerdown/move/up`) con un 
 
 ### 13.7 Instalable como aplicación
 
-`manifest.webmanifest` (nombre, icono SVG, `display: standalone`, colores) + metas de Apple. Desde Chrome/Edge (escritorio o Android) aparece "Instalar"; en iOS, "Añadir a pantalla de inicio". No hay *service worker*, así que no funciona sin conexión; se descartó a propósito porque cachear la web complica ver los cambios durante el desarrollo.
+`manifest.webmanifest` (nombre, icono SVG, `display: standalone`, colores) + metas de Apple. Desde Chrome/Edge (escritorio o Android) aparece "Instalar"; en iOS, "Añadir a pantalla de inicio".
+
+**Sin conexión (solo en la versión compilada).** `web/sw.js` es un *service worker*: un script que el navegador ejecuta aparte y que puede responder a las peticiones de la página. `tools/build.py` marca `dist/index.html` con `<meta name="ag-build">` y rellena en `sw.js` la versión y la lista de recursos (página, módulos con huella, estilos, fuentes, datos, iconos). `main.js` solo lo registra si ve esa marca y el contexto es seguro (https o localhost); en desarrollo no, para no servir archivos viejos. Estrategias: recursos con huella → primero la caché (son inmutables); la página → primero la red y, sin conexión, la copia guardada; el resto (`data/model.json`) → red y, si falla, caché. Al activarse una versión nueva borra las cachés anteriores. Ver ADR 0005.
 
 ---
 
@@ -903,6 +912,8 @@ Ratón, dedo y lápiz generan los mismos eventos (`pointerdown/move/up`) con un 
 | `yaw`, `pitch`, `tween`, velocidad | rig.js | Orientación, viaje en curso, inercia | `look`, `startTween`, `update` |
 | teclas, `locked`, joystick | input.js | Entrada en curso | Eventos del navegador |
 | `done`, `seen` | missions.js | Misiones cumplidas, zooms vistos | `complete`, `seen` |
+| `ag-progress` (localStorage) | progress.js | Misiones, zooms y hojas (`{ v: 1, done, seen, leaves }`), validado al leer | `saveNow` en app.js (misión, zoom u hoja nueva); «Borrar progreso» |
+| `dirty`, `boardDraws` | app.js | Lienzos pendientes de redibujar y contador de dibujos | Suscripción al estado y bucle |
 | estado interno de crisis | crisis.js | `phase, pt, rec (decisiones, muestras, casos), vis (alert, party, shake)` | La propia crisis |
 
 **Patrón clave: una sola puerta de entrada.** Cualquier cambio de parámetros (deslizador, rueda, escenario rápido, crisis) pasa por `store.setParams(p, source)`, y quien necesita reaccionar se suscribe con `store.subscribe(fn)` en lugar de que `setParams` llame a cada módulo. El argumento `source` (`'init' | 'panel' | 'preset' | 'wheel' | 'crisis'`) permite reaccionar distinto: por ejemplo, los cambios de la crisis no cuentan para las demás misiones ni muestran el aviso de microclima nuevo.
@@ -969,12 +980,13 @@ uv run tools/check.py --e2e    # además, el recorrido completo en Chrome sin in
 | Seguridad | `tests/python/test_security.py` | Huellas de three.js, hash de la CSP, CSP restrictiva, ningún recurso de terceros, sin manejadores en línea, y el servidor local (cabeceras, sin listados, sin salir de `web/`) |
 | JS unitario | **node --test** `tests/js/` | `model.js` (camino, umbral `<=`, bandas, `smogLevel`, escala log invertible, reglas), `util.js` (`esc`, `fmt`) y `contract.test.mjs` (`validate` acepta los datos publicados y rechaza versiones, variables y nodos incorrectos; `features.js`: orden, límites, rueda y escalas invertibles) |
 | Estado, colisiones y datos | `tests/js/store.test.mjs`, `collision.test.mjs`, `data-source.test.mjs` | `setParams` limita, estima, registra hojas y avisa en orden; referencia de la misión del viento; paredes y obstáculos; orientación; fuente de datos (script, JSON y errores de red, HTTP o JSON como errores de datos) |
-| Compilación | `tests/python/test_build.py` | `tools/build.py` es determinista, no toca `web/`, la CSP vale, el importmap cubre todos los módulos y cada `?v=` coincide con el contenido del archivo |
+| Compilación | `tests/python/test_build.py` | `tools/build.py` es determinista, no toca `web/`, la CSP vale, el importmap cubre todos los módulos, cada `?v=` coincide con el contenido del archivo y el service worker queda marcado y rellenado (solo en `dist/`) |
+| Progreso | `tests/js/progress.test.mjs` | Guardar y leer, descartar ids desconocidos y formatos de otra versión, tolerar almacenamiento corrupto, lleno o bloqueado |
 | Versión del contrato | `tests/python/test_contract.py` | `meta` correcto y **misma `SCHEMA_VERSION` y variables** en `analyze.py` y `contract.js` |
 | Lint JS | **Biome** 2.6.10 vía `npx` (sin `package.json`) | Variables sin declarar o sin usar, imports muertos, asignaciones en expresiones… |
 | E2E | `tests/e2e/smoke.mjs` | Ver abajo |
 
-**E2E con Chrome sin interfaz.** `tests/e2e/cdp.mjs` es un cliente propio de **CDP** (Chrome DevTools Protocol, un WebSocket con comandos JSON) sin dependencias. `smoke.mjs` arranca `serve.py` en un puerto aleatorio y Chrome *headless*, abre la web con `?debug`, ejecuta código con `Runtime.evaluate` (usando `__ag` y clics por DOM) y recoge excepciones, errores de consola, violaciones de CSP y todas las peticiones de red. Escenarios: recorrido completo (periódico → 8 paradas guiadas → HUD → inmersivo → crisis hasta el informe), modo inmersivo con eventos reales (W para caminar, rueda sobre el reloj, barra de parámetros, Esc y viaje «Ir a»), `model.js` que no carga (la web arranca con `model.json`), pérdida y recuperación del contexto WebGL, `__ag` ausente sin `?debug`, datos que no cargan (interceptados con `Fetch.failRequest`), datos de otra versión del esquema (servidos con `Fetch.fulfillRequest`), móvil vertical emulado y equipo sin WebGL (`--disable-3d-apis`). Falla si hay cualquier error o una sola petición a otro dominio. Con `--dir dist` (o `AG_DIR=dist`) prueba la versión compilada y además exige que todo recurso propio se pida con su huella. `AG_SHOTS=1` guarda capturas en `tests/e2e/out/`.
+**E2E con Chrome sin interfaz.** `tests/e2e/cdp.mjs` es un cliente propio de **CDP** (Chrome DevTools Protocol, un WebSocket con comandos JSON) sin dependencias. `smoke.mjs` arranca `serve.py` en un puerto aleatorio y Chrome *headless*, abre la web con `?debug`, ejecuta código con `Runtime.evaluate` (usando `__ag` y clics por DOM) y recoge excepciones, errores de consola, violaciones de CSP y todas las peticiones de red. Escenarios: recorrido completo (periódico → 8 paradas guiadas → HUD → inmersivo → crisis hasta el informe), modo inmersivo con eventos reales (W para caminar, rueda sobre el reloj, barra de parámetros, Esc, viaje «Ir a» y que la corchera no se redibuje si no se ve), progreso que sobrevive a recargar y se borra en dos pasos, `model.js` que no carga (la web arranca con `model.json`), pérdida y recuperación del contexto WebGL, `__ag` ausente sin `?debug`, datos que no cargan (interceptados con `Fetch.failRequest`), datos de otra versión del esquema (servidos con `Fetch.fulfillRequest`), móvil vertical emulado y equipo sin WebGL (`--disable-3d-apis`). Falla si hay cualquier error o una sola petición a otro dominio. Con `--dir dist` (o `AG_DIR=dist`) prueba la versión compilada, exige que todo recurso propio se pida con su huella y añade un escenario **sin conexión**: carga con un servidor propio, espera al service worker, apaga el servidor y recarga. Las pestañas de prueba se saltan el service worker (`Network.setBypassServiceWorker`) salvo en ese escenario, para que la intercepción de red funcione. `AG_SHOTS=1` guarda capturas en `tests/e2e/out/`.
 
 **Integración continua** (`.github/workflows/ci.yml`): en cada push y pull request, tres trabajos (Python, JS y E2E, este con las capturas como artefacto). En `main`, si todo pasa y la variable `PAGES_FROM_ACTIONS` vale `true`, publica `web/` en GitHub Pages con `actions/deploy-pages`.
 
@@ -1007,6 +1019,8 @@ git subtree push --prefix web origin gh-pages
 
 ### 17.1 Decisiones y alternativas descartadas
 
+Las decisiones de fondo tienen su registro completo (contexto, decisión, alternativas y consecuencias) en [`docs/adr/`](docs/adr/README.md). Resumen:
+
 | Decisión | Alternativa | Por qué |
 |---|---|---|
 | Inferencia del árbol en JS | API Python (Flask/FastAPI) | Latencia cero, despliegue estático, el modelo es diminuto |
@@ -1025,6 +1039,7 @@ git subtree push --prefix web origin gh-pages
 ### 17.2 Limitaciones del análisis
 
 - R² ≈ 0,15: el modelo capta tendencias, no episodios; error enorme por encima de 150 (MAE 131).
+- El error depende del microclima: ±9,6 µg/m³ en la hoja más limpia frente a ±117,5 en la más turbia (la del escenario de crisis). La web muestra el de la hoja actual.
 - Predicción escalonada (32 valores posibles).
 - Iws es acumulado; algunas combinaciones de la interfaz no son físicas o apenas tienen datos.
 - Una sola estación (Embajada de EE. UU.), 2010–2014. Simulación, no pronóstico ni alerta sanitaria.
@@ -1039,6 +1054,8 @@ git subtree push --prefix web origin gh-pages
 - Los textos estáticos de `index.html` (HUD, menús, ayudas) aún no están en `i18n`.
 - `crisis.js` (~760 líneas) junta estado, audio, partículas e informe; candidato a dividir como se hizo con `app.js`.
 - README: completar "Reparto del trabajo" y "otras herramientas de IA".
+- **Licencia del código: pendiente de decidir por el equipo** (sin `LICENSE`, el código no es de uso libre por defecto).
+- Probar el service worker en Safari/iOS (y el comportamiento de la caché al publicar una versión nueva con una pestaña abierta).
 
 ---
 
@@ -1090,6 +1107,10 @@ Copia y pega cualquiera de estas en una conversación junto con este documento (
 | **Hoja / microclima** | Nodo final del árbol; su valor es la predicción |
 | **Split cronológico** | Separar train/test por fecha, no al azar |
 | **WebGL** | API del navegador para dibujar con la GPU |
+| **Huella de contenido** | Resumen (SHA-256) de un archivo añadido a su URL (`?v=…`): si el archivo cambia, cambia la URL y la caché no sirve la versión vieja |
+| **Service worker** | Script que el navegador ejecuta aparte de la página y que puede responder a sus peticiones (aquí, desde una caché para funcionar sin conexión) |
+| **Frustum** | Pirámide truncada que ve la cámara; lo que queda fuera no aparece en pantalla |
+| **ADR** | *Architecture Decision Record*: documento breve que explica una decisión de arquitectura y por qué se tomó |
 | **Shader** | Programa que corre en la GPU (vertex: por vértice; fragment: por píxel) |
 | **Uniforme** | Variable global de un shader que se fija desde la CPU |
 | **Draw call** | Orden de la CPU a la GPU para dibujar una malla |

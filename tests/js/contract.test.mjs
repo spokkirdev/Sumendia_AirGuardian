@@ -29,6 +29,13 @@ test('detecta nodos rotos', () => {
   assert.match(validate(e).join(), /sin valor/);
 });
 
+test('v2: cada hoja necesita su error de prueba', () => {
+  const d = clone();
+  const leaf = d.model.nodes.findIndex((n) => n.f === -1);
+  delete d.model.leaf_error[leaf];
+  assert.match(validate(d).join(), new RegExp(`hoja ${leaf}: sin error de prueba`));
+});
+
 test('sin datos', () => {
   assert.deepEqual(validate(null), ['no hay datos']);
 });
