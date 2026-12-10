@@ -1,6 +1,6 @@
 // Tarjeta de ajuste y zoom. Doble uso: en modo inmersivo es un panel modal que se abre al usar un
 // objeto; en modo guiado es una tarjeta fija abajo que acompaña al objeto destacado.
-import { DATA, bandOf, LEAVES } from './model.js';
+import { DATA, bandOf, LEAVES, leafError } from './model.js';
 import { FEATURES, KEYS } from './features.js';
 import { PRESETS as SCENARIOS } from './config.js';
 import { T } from './i18n/index.js';
@@ -33,6 +33,7 @@ export function createPanel({ store, colorOf, labelValue, getMode, input, action
   const slider = $('panelSlider');
   let param = null; // parámetro que muestra la tarjeta (hour/temp/iws) o null
   let info = null;  // objeto informativo que muestra la tarjeta (modo guiado o ventanal) o null
+  let zoomed = null; // lienzo ampliado ('cork' | 'holo') o null
 
   // Objetos que no son parámetros: la tarjeta explica y ofrece una acción.
   const INFO = Object.fromEntries(Object.entries(T.info).map(([id, tx]) => [id, {
@@ -93,7 +94,7 @@ export function createPanel({ store, colorOf, labelValue, getMode, input, action
     }
     if (info === 'window') document.querySelectorAll('[data-chip]').forEach((el) => (el.textContent = labelValue(el.dataset.chip)));
     const band = bandOf(S.pm);
-    $('panelPm').textContent = T.hud.live(S.pm, band.name);
+    $('panelPm').textContent = T.hud.live(S.pm, band.name, leafError(S.leaf).mae);
     $('panelPm').style.color = band.color;
   }
   function close(gesture = false) {
@@ -110,10 +111,11 @@ export function createPanel({ store, colorOf, labelValue, getMode, input, action
     host.appendChild(zoomCanvas(id));
     $('zoomNote').textContent = T.zoom[id];
     $('zoom').hidden = false;
+    zoomed = id === 'board' ? 'cork' : 'holo';
     actions.zoomed(id);
   }
   function closeZoom(gesture = false) {
-    $('zoom').hidden = true;
+    $('zoom').hidden = true; zoomed = null;
     if (gesture && getMode() === 'free' && input.wasLocked && $('panel').hidden) input.resumeLock();
   }
 
@@ -145,6 +147,8 @@ export function createPanel({ store, colorOf, labelValue, getMode, input, action
     hide() { $('panel').hidden = true; param = null; info = null; },
     get param() { return param; },
     get zoomOpen() { return !$('zoom').hidden; },
+    /** Lienzo ampliado ('cork' | 'holo') mientras el zoom está abierto: se redibuja aunque no se vea. */
+    get zoomed() { return $('zoom').hidden ? null : zoomed; },
     get open() { return !$('panel').hidden; },
   };
 }

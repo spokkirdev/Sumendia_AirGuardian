@@ -276,6 +276,7 @@ export function buildLab(scene) {
     box(m, C.dark, w + 0.05, hh + 0.05, 0.04, 0, 0.32 + hh / 2, 0.02);
     const sc = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), new THREE.MeshBasicMaterial({ map: screenTex, color: '#d8e2e8', toneMapped: false }));
     sc.position.set(0, 0.32 + hh / 2, 0.045); m.add(sc);
+    m.userData.screen = sc;
     return m;
   }
   function chair(px, pz, ry) {
@@ -320,8 +321,7 @@ export function buildLab(scene) {
   // --- Isla derecha: puesto de análisis con dos monitores vivos
   const R = island(3.4, IZ, IW, ID);
   const monA = makeMonitor('console'), monB = makeMonitor('curve');
-  monitor(R, -0.7, 0.2, monA.texture);
-  monitor(R, 0.55, 0.25, monB.texture);
+  const monScreens = [monitor(R, -0.7, 0.2, monA.texture), monitor(R, 0.55, 0.25, monB.texture)].map((m) => m.userData.screen);
   box(R, '#2b3036', 0.46, 0.02, 0.15, -0.7, TOP + 0.01, -0.3);
   box(R, '#2b3036', 0.46, 0.02, 0.15, 0.55, TOP + 0.01, -0.28);
   box(R, '#2b3036', 0.06, 0.02, 0.1, -0.3, TOP + 0.01, -0.3);
@@ -647,6 +647,14 @@ export function buildLab(scene) {
   register('alarm', alarmG, new THREE.Vector3(AX, 2.95, AZ), '#ff4d4d', new THREE.Vector3(AX - 1.0, 0, AZ), false, 0.7);
 
   // ================================================================ hornear lo estático
+  // Esferas envolventes (en el mundo) de cada lienzo vivo: app.js solo los redibuja si se ven.
+  // Las pantallas se hornean con el mobiliario, así que su esfera se calcula antes de fusionarlas.
+  const sphereOf = (...objs) => {
+    const box = new THREE.Box3();
+    for (const o of objs) { o.updateWorldMatrix(true, true); box.expandByObject(o); }
+    return box.getBoundingSphere(new THREE.Sphere());
+  };
+  const spots = { monitors: sphereOf(...monScreens) };
   lab.add(bake(ST));
 
   // ================================================================ colisiones (círculos y rectángulos en XZ)
@@ -663,9 +671,12 @@ export function buildLab(scene) {
     { x0: AX - 0.36, x1, z0: AZ - 0.42, z1: AZ + 0.42 },
   ];
 
+  Object.assign(spots, { cork: sphereOf(corkFace), holo: sphereOf(holoMesh), led: sphereOf(ledMesh), gauge: sphereOf(gface) });
+
   return {
     lab, interact, obstacles,
     parts: {
+      spots, // { cork, holo, led, gauge, monitors }: THREE.Sphere de cada lienzo vivo
       hand, liquid, THERMO_LEN, thermoY, fill, tankH, swirl, blades, gauge, led, cork, holo, liquidM: liquidT,
       monitors: [monA, monB], windowLight, rackLeds: [ledA, ledB],
       // simulación de crisis

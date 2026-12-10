@@ -1,6 +1,6 @@
 // HUD: lectura de PM2.5, banda, medidor, parámetros, avisos de extrapolación, delta, contador de
 // microclimas y menú de calidad. Solo escribe en el DOM cuando el valor cambia.
-import { bandOf, MAE, LEAVES } from './model.js';
+import { bandOf, MAE, LEAVES, leafError } from './model.js';
 import { FEATURES, outOfRange } from './features.js';
 import { HUD_METER_MAX } from './config.js';
 import { T } from './i18n/index.js';
@@ -12,15 +12,21 @@ const rangeNote = (k, v) => (outOfRange(k, v) ? T.hud.extrapolates : T.hud.usual
 
 /** @param {{ store: object }} deps */
 export function createHud({ store }) {
-  let lastPm = null;
+  let lastPm = null, lastLeaf = -1;
   const cache = { pm: null, fill: -1 };
-  $('maeValue').textContent = fmt(MAE, 0);
 
   store.subscribe((S, { source, newLeaf }) => {
     const band = bandOf(S.pm);
     $('bandName').textContent = band.name;
     $('bandDot').style.background = band.color;
     $('reading').style.setProperty('--band', band.color);
+    if (S.leaf !== lastLeaf) { // error típico del microclima actual
+      lastLeaf = S.leaf;
+      const e = leafError(S.leaf);
+      $('maeValue').textContent = fmt(e.mae, 0);
+      $('maeLabel').textContent = T.hud.maeLabel(e.local);
+      $('maeBox').title = T.hud.maeTitle(e, MAE);
+    }
     $('meterMark').style.left = `${Math.min(100, (S.pm / HUD_METER_MAX) * 100)}%`;
     $('vHour').textContent = T.hud.paramValue.hour(S.hour);
     $('vTemp').textContent = T.hud.paramValue.temp(S.temp);

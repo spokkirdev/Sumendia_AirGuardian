@@ -4,8 +4,9 @@
 //
 // Versionado: SCHEMA_VERSION sube cuando cambia algo que la web lee (claves, formato de los nodos,
 // variables). Python escribe la misma cifra en meta.schema_version; una prueba compara ambos lados.
+// Historial: 1 = primera versión con meta · 2 = model.leaf_error (error de prueba por hoja).
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Variables que la web sabe representar (columnas del CSV, en el orden del modelo). */
 export const SUPPORTED_FEATURES = ['hour', 'TEMP', 'Iws'];
@@ -32,6 +33,12 @@ export function validate(data) {
       if (!(d.f >= 0 && d.f < (m.features?.length ?? 0))) errs.push(`nodo ${i}: variable ${d.f} inexistente`);
       if (typeof d.t !== 'number') errs.push(`nodo ${i}: sin umbral`);
       if (!(d.l > i && d.l < n && d.r > i && d.r < n)) errs.push(`nodo ${i}: hijos fuera de rango`);
+    });
+    // v2: error de prueba de cada hoja (n horas de prueba; mae null si no hubo ninguna)
+    nodes.forEach((d, i) => {
+      if (d.f !== -1) return;
+      const e = m.leaf_error?.[i];
+      if (!e || !Number.isInteger(e.n) || (e.mae !== null && typeof e.mae !== 'number')) errs.push(`hoja ${i}: sin error de prueba`);
     });
   }
   for (const f of ['TEMP', 'Iws']) if (!data.ranges?.[f]) errs.push(`faltan los rangos de ${f}`);

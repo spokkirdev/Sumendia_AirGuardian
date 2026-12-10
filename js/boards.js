@@ -1,6 +1,6 @@
 // Texturas dibujadas en canvas: corchera con gráficas vivas, árbol holográfico, letrero LED y esferas.
 import * as THREE from 'three';
-import { DATA, BANDS, bandOf, curveHour, curveTemp, curveIws, iwsFromSlider, sliderFromIws, predict, ruleFor, IWS_MIN, IWS_MAX } from './model.js';
+import { DATA, BANDS, bandOf, curveHour, curveTemp, curveIws, iwsFromSlider, sliderFromIws, predict, ruleFor, leafError, IWS_MIN, IWS_MAX } from './model.js';
 import { fmt } from './util.js';
 import { T } from './i18n/index.js';
 
@@ -257,7 +257,8 @@ export function makeHoloTree() {
     x.fillStyle = '#dff8ff'; x.font = `500 25px ${SANS}`;
     x.fillText(TB.holoRule(rule.join('  ·  ')), 330, H - 90);
     x.fillStyle = 'rgba(160,230,255,.7)'; x.font = `500 21px ${SANS}`;
-    x.fillText(TB.holoBasis(NODES[path[path.length - 1]].n, discovered.size, nLeaves), 330, H - 56);
+    const leaf = path[path.length - 1];
+    x.fillText(TB.holoBasis(NODES[leaf].n, leafError(leaf), discovered.size, nLeaves), 330, H - 56);
     t.needsUpdate = true;
   }
   return { canvas: c, texture: t, draw };

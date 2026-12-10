@@ -36,7 +36,7 @@
   <section class="hud-reading" id="reading" aria-live="polite">
     <div class="hud-kicker">PM2.5 estimado</div>
     <div class="hud-value"><span id="pmValue">—</span><small>µg/m³</small></div>
-    <div class="hud-band"><i id="bandDot"></i><span id="bandName">—</span><span class="hud-mae">± <span id="maeValue"></span> (MAE)</span></div>
+    <div class="hud-band"><i id="bandDot"></i><span id="bandName">—</span><span class="hud-mae" id="maeBox">± <span id="maeValue"></span> <span id="maeLabel">(MAE)</span></span></div>
     <div class="hud-meter"><div id="meterFill"></div><div id="meterMark"></div></div>
     <div class="hud-delta" id="delta"></div>
   </section>
@@ -51,6 +51,7 @@
     <header><button id="missionToggle" aria-expanded="true" aria-controls="missionList"><b>Misiones</b><span id="missionCount">0/6</span><i class="caret"></i></button></header>
     <ul id="missionList"></ul>
     <div class="leafbar"><span>Microclimas descubiertos</span><b id="leafCount">0/32</b><div><i id="leafFill"></i></div></div>
+    <button id="progressReset" class="progress-reset" type="button"></button>
   </section>
 
   <nav class="hud-travel" aria-label="Ir a">

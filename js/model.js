@@ -1,7 +1,7 @@
 // Modelo exportado desde analysis/analyze.py (DecisionTreeRegressor, max_depth=5)
 import { validate } from './contract.js';
 import { loadData } from './data-source.js';
-import { SMOG, IWS_RANGE, DATA_URL } from './config.js';
+import { SMOG, IWS_RANGE, DATA_URL, LEAF_ERROR_MIN_HOURS } from './config.js';
 import { T } from './i18n/index.js';
 
 // Los datos llegan por la fuente de datos (window.AG_DATA o, si falta, el JSON) y se validan contra
@@ -31,6 +31,17 @@ export const predict = (...x) => predictVector(x).value;
 
 export const LEAVES = NODES.map((n, i) => (n.f === -1 ? i : -1)).filter((i) => i >= 0);
 export const MAE = DATA.model.metrics.mae;
+
+/**
+ * Error típico del árbol en un microclima: MAE del periodo de prueba en esa hoja. Si la hoja apenas
+ * aparece en la prueba (menos de LEAF_ERROR_MIN_HOURS horas), devuelve el MAE global.
+ * @returns {{ mae: number, n: number, local: boolean }}  local = es el error de la hoja
+ */
+export function leafError(leaf) {
+  const e = DATA.model.leaf_error[leaf];
+  const local = !!e && e.mae !== null && e.n >= LEAF_ERROR_MIN_HOURS;
+  return { mae: local ? e.mae : MAE, n: e?.n ?? 0, local };
+}
 
 /** Regla legible de la hoja actual (condiciones combinadas por variable). */
 export function ruleFor(path) {
