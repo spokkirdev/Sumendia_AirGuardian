@@ -20,5 +20,8 @@ desktop.ini
 dist/
 tests/e2e/out/
 
-# Solo local
+# Solo local (no se suben a GitHub)
 EXPLICACION.md
+*.local.md
+CLAUDE.md
+REVISION.md

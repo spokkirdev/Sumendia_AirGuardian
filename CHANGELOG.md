@@ -1,6 +1,6 @@
 # Registro de cambios
 
-Cambios visibles del proyecto, del más reciente al más antiguo, agrupados por entrega. El detalle técnico de cada cambio está en el registro de `CLAUDE.md` (§11). Las decisiones de fondo, en [`docs/adr/`](docs/adr/README.md).
+Cambios visibles del proyecto, del más reciente al más antiguo, agrupados por entrega. Las decisiones de fondo, en [`docs/adr/`](docs/adr/README.md).
 
 Formato: **Añadido** (funciones nuevas) · **Cambiado** · **Corregido** · **Seguridad**.
 
