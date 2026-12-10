@@ -86,7 +86,7 @@ Se abre `http://localhost:8000` en el navegador. Para usar otro puerto: `uv run 
 
 > Hace falta un servidor local porque la web usa módulos de JavaScript, que los navegadores no cargan con `file://`. Cualquier servidor estático vale, por ejemplo `uv run python -m http.server -d web 8000`.
 
-La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier hosting estático (GitHub Pages, Netlify, un bucket…). Para publicar es mejor la **versión compilada**: `uv run tools/build.py` genera `dist/`, igual que `web/` pero con una huella de contenido en cada archivo, para que los visitantes nunca mezclen archivos viejos y nuevos de la caché (pruébala con `uv run serve.py --dir dist`). La versión en línea se sirve hoy desde la rama `gh-pages`, que contiene solo `web/`; para actualizarla tras un cambio: `git subtree push --prefix web origin gh-pages` (la CI puede publicar `dist/` en su lugar; ver `EXPLICACION.md`, sección 16). Three.js (`web/vendor/`) y las fuentes (`web/fonts/`) van incluidos: la web no hace ninguna petición a terceros.
+La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier hosting estático (GitHub Pages, Netlify, un bucket…). Para publicar es mejor la **versión compilada**: `uv run tools/build.py` genera `dist/`, igual que `web/` pero con una huella de contenido en cada archivo, para que los visitantes nunca mezclen archivos viejos y nuevos de la caché (pruébala con `uv run serve.py --dir dist`). La versión en línea se sirve hoy desde la rama `gh-pages`, que contiene solo `web/`; para actualizarla tras un cambio: `git subtree push --prefix web origin gh-pages` (la CI puede publicar `dist/` en su lugar; ver `.github/workflows/ci.yml`). Three.js (`web/vendor/`) y las fuentes (`web/fonts/`) van incluidos: la web no hace ninguna petición a terceros.
 
 ### Rendimiento y móvil
 
@@ -141,7 +141,6 @@ Las pruebas verifican, entre otras cosas, que la estimación de la web coincide 
 
 ```
 air-guardian/
-├── EXPLICACION.md           # manual de arquitectura: cómo está construido todo y por qué
 ├── CHANGELOG.md             # cambios visibles por entrega
 ├── docs/adr/                # decisiones de arquitectura (por qué el proyecto es como es)
 ├── pyproject.toml · uv.lock · .python-version
