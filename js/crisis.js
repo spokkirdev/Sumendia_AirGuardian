@@ -11,30 +11,33 @@
 // Rendimiento: ninguna luz nueva (se reutilizan las del techo), partículas en búferes fijos con
 // mezcla aditiva y el confeti en un canvas 2D que solo trabaja durante la celebración.
 import * as THREE from 'three';
-import { DATA, BANDS, bandOf, predict, smogLevel, LEAVES, MAE } from './model.js';
+import { BANDS, bandOf, smogLevel, LEAVES, MAE } from './model.js';
+import { FEATURES, KEYS, importance, predictState } from './features.js';
+import { CRISIS } from './config.js';
+import { T } from './i18n/index.js';
 import { Q } from './quality.js';
 import { $, fmt, clamp, esc } from './util.js';
-const KEYS = ['hour', 'temp', 'iws'];
-const NAME = { hour: 'Hora', temp: 'Temperatura', iws: 'Viento acumulado' };
-const ICON = { hour: 'ico-clock', temp: 'ico-temp', iws: 'ico-wind' };
-const IMP = DATA.model.importances; // { hour, TEMP, Iws }
-const IMP_K = { hour: IMP.hour, temp: IMP.TEMP, iws: IMP.Iws };
+const TX = T.crisis;
+const NAME = Object.fromEntries(KEYS.map((k) => [k, T.features[k].name]));
+const ICON = Object.fromEntries(KEYS.map((k) => [k, FEATURES[k].icon]));
+const IMP_K = Object.fromEntries(KEYS.map((k) => [k, importance(k)]));
 
 // Objetivo: salir de las bandas «Alto» y peores (≤ fin de «Elevado»).
-const TARGET = BANDS[2].max;
+const TARGET = BANDS[CRISIS.targetBand].max;
 // Indicador ilustrativo de personas con síntomas: crece con lo que la estimación supera el fin de
 // «Moderado». No es un modelo epidemiológico: sirve para dar escala humana a cada decisión.
-const SAFE = BANDS[1].max;
-const CASES_K = 10;
+const SAFE = BANDS[CRISIS.safeBand].max;
+const CASES_K = CRISIS.casesPerUnit;
 const casesPerHour = (pm) => Math.max(0, pm - SAFE) * CASES_K;
 // 1 s real = 1 minuto simulado
-const SIM_MIN = 1;
+const SIM_MIN = CRISIS.simMinutesPerSecond;
 
 /** La noche de invierno en calma que el modelo considera más turbia. */
 function extremeScenario() {
   let best = null;
-  for (const hour of [22, 23, 21, 0, 1, 2]) for (const temp of [-4, -6, -2, -8, 0, 2]) for (const iws of [0.9, 1.8, 2.7]) {
-    const pm = predict(hour, temp, iws);
+  const { hours, temps, iws: winds } = CRISIS.search;
+  for (const hour of hours) for (const temp of temps) for (const iws of winds) {
+    const pm = predictState({ hour, temp, iws }).value;
     if (!best || pm > best.pm) best = { hour, temp, iws, pm };
   }
   return best;
@@ -281,7 +284,7 @@ export function createCrisis(ctx) {
   $('cbMute').addEventListener('click', () => {
     sound.setMuted(!sound.muted);
     $('cbMute').classList.toggle('off', sound.muted);
-    $('cbMute').setAttribute('aria-label', sound.muted ? 'Activar sonido' : 'Silenciar');
+    $('cbMute').setAttribute('aria-label', sound.muted ? TX.unmute : TX.mute);
   });
   $('cbExit').addEventListener('click', () => end(prevMode));
   // pestaña oculta: silencio total (la sirena no debe sonar en segundo plano)
@@ -326,8 +329,8 @@ export function createCrisis(ctx) {
     }
     $('crisisBanner').hidden = false;
     setBanner('alert');
-    $('ciText').innerHTML = `Noche de invierno sin viento: <b>${String(S0.hour).padStart(2, '0')}:00 h</b> · <b>${fmt(S0.temp)} °C</b> · <b>Iws ${fmt(S0.iws, 1)}</b>.<br>El modelo estima <b>${fmt(S.pm)} µg/m³</b>, el peor de sus ${LEAVES.length} microclimas.`;
-    $('ciGoal').textContent = `Tu misión: bajar de ${fmt(TARGET, 1)} µg/m³ moviendo una palanca cada vez.`;
+    $('ciText').innerHTML = TX.intro(S0.hour, S0.temp, S0.iws, S.pm, LEAVES.length); // solo números y literales propios
+    $('ciGoal').textContent = TX.goal(TARGET);
     const intro = $('crisisIntro');
     intro.hidden = false; intro.classList.remove('out');
     drawBillboard(true);
@@ -337,15 +340,13 @@ export function createCrisis(ctx) {
   function showChoose() {
     lever = null;
     const n = rec.decisions.length + 1;
-    $('ccStep').textContent = `Decisión ${n}`;
-    $('ccTitle').textContent = n === 1 ? '¿Qué palanca mueves primero?' : '¿Qué palanca mueves ahora?';
+    $('ccStep').textContent = TX.step(n);
+    $('ccTitle').textContent = TX.chooseTitle(n);
     const top = KEYS.reduce((a, b) => (IMP_K[b] > IMP_K[a] ? b : a));
     const noGain = rec.decisions.length >= 2 && rec.decisions.slice(-2).every((d) => d.after >= d.before - 0.5);
-    $('ccDesc').textContent = noGain
-      ? `Pista: en el árbol, «${NAME[top].toLowerCase()}» explica el ${fmt(IMP_K[top] * 100)} % de las decisiones. Prueba con cambios grandes.`
-      : `Elige una variable y ajústala. El modelo recalculará la estimación y verás el efecto en la ciudad.`;
+    $('ccDesc').textContent = noGain ? TX.hint(NAME[top], IMP_K[top] * 100) : TX.chooseDesc;
     $('ccLevers').innerHTML = KEYS.map((k) => `<button class="cc-lever" data-lever="${k}" style="--c:${ctx.colors[k]}">
-      <span class="p-ico ${ICON[k]}"></span><span class="p-txt"><b>${esc(NAME[k])}</b><em>${esc(panels[k].show(S[k]))}</em><small>${rec.used[k] ? `usada ${rec.used[k]} ${rec.used[k] === 1 ? 'vez' : 'veces'}` : 'sin usar'}</small></span></button>`).join('');
+      <span class="p-ico ${ICON[k]}"></span><span class="p-txt"><b>${esc(NAME[k])}</b><em>${esc(panels[k].show(S[k]))}</em><small>${esc(TX.used(rec.used[k]))}</small></span></button>`).join('');
     $('ccLevers').hidden = false; $('ccAdjust').hidden = true;
     const card = $('crisisCard');
     card.hidden = false; card.classList.remove('busy');
@@ -383,16 +384,17 @@ export function createCrisis(ctx) {
   function feedback(d, rB, rA) {
     const el = $('crisisFeedback'), dr = rA - rB, a = Math.abs(d);
     let kind, title, ico;
-    if (d <= -40) { kind = 'great'; title = '¡Gran mejora!'; ico = '▼'; sound.good(true); vis.shake = Math.max(vis.shake, 0.25); }
-    else if (d < -0.5) { kind = 'good'; title = 'Mejora'; ico = '▼'; sound.good(false); }
-    else if (d >= 30) { kind = 'awful'; title = '¡Empeora mucho!'; ico = '▲'; sound.bad(true); vis.shake = Math.max(vis.shake, 1.3); }
-    else if (d > 0.5) { kind = 'bad'; title = 'Empeora'; ico = '▲'; sound.bad(false); vis.shake = Math.max(vis.shake, 0.7); }
-    else { kind = 'flat'; title = 'Sin efecto'; ico = '='; sound.flat(); }
+    if (d <= -40) { kind = 'great'; ico = '▼'; sound.good(true); vis.shake = Math.max(vis.shake, 0.25); }
+    else if (d < -0.5) { kind = 'good'; ico = '▼'; sound.good(false); }
+    else if (d >= 30) { kind = 'awful'; ico = '▲'; sound.bad(true); vis.shake = Math.max(vis.shake, 1.3); }
+    else if (d > 0.5) { kind = 'bad'; ico = '▲'; sound.bad(false); vis.shake = Math.max(vis.shake, 0.7); }
+    else { kind = 'flat'; ico = '='; sound.flat(); }
+    title = TX.feedback[kind];
     let people;
-    if (Math.abs(d) <= 0.5) people = 'El árbol funciona por escalones: este cambio no cruza ningún umbral del modelo.';
-    else if (dr < 0) people = `${fmt(-dr)} personas menos enferman cada hora`;
-    else if (dr > 0) people = `${fmt(dr)} personas más enferman cada hora`;
-    else people = 'El aire ya está por debajo del umbral de afectados';
+    if (Math.abs(d) <= 0.5) people = TX.people.flat;
+    else if (dr < 0) people = TX.people.less(-dr);
+    else if (dr > 0) people = TX.people.more(dr);
+    else people = TX.people.none;
     el.innerHTML = `<b><i>${ico}</i>${esc(title)}</b>${Math.abs(d) > 0.5 ? `<strong>${d < 0 ? '−' : '+'}${fmt(a)} µg/m³</strong>` : ''}<span>${esc(people)}</span>`;
     el.style.setProperty('--s', String(1 + Math.min(1, a / 120) * 0.45));
     el.className = ''; void el.offsetWidth; el.className = `show ${kind}`;
@@ -423,24 +425,24 @@ export function createCrisis(ctx) {
     const best = d.reduce((a, b) => (b.after - b.before < (a ? a.after - a.before : 0) ? b : a), null);
     const avoided24 = (casesPerHour(rec.startPm) - casesPerHour(S.pm)) * 24;
     $('csSub').textContent = best
-      ? `Tu mejor decisión: ${NAME[best.k].toLowerCase()} de ${panels[best.k].show(best.from)} a ${panels[best.k].show(best.to)} (−${fmt(best.before - best.after)} µg/m³).`
-      : 'La ciudad vuelve a respirar.';
+      ? TX.summary.best(NAME[best.k], panels[best.k].show(best.from), panels[best.k].show(best.to), best.before - best.after)
+      : TX.summary.noBest;
     const kpi = (v, l, s = '') => `<div><b>${esc(v)}</b><span>${esc(l)}</span>${s ? `<small>${esc(s)}</small>` : ''}</div>`;
     $('csKpis').innerHTML = [
-      kpi(`${fmt(t * SIM_MIN)} min`, 'Duración de la crisis', 'tiempo simulado'),
-      kpi(fmt(d.length), d.length === 1 ? 'Decisión' : 'Decisiones', d.length === 1 ? 'a la primera' : ''),
-      kpi(`${fmt(rec.startPm)} → ${fmt(S.pm)}`, 'PM2.5 estimado (µg/m³)', bandOf(S.pm).name),
-      kpi(fmt(rec.cases), 'Personas con síntomas', 'durante la crisis*'),
-      kpi(fmt(avoided24), 'Casos evitados en 24 h', 'frente a no actuar*'),
+      kpi(`${fmt(t * SIM_MIN)} min`, ...TX.summary.kpi.duration),
+      kpi(fmt(d.length), ...TX.summary.kpi.decisions(d.length)),
+      kpi(`${fmt(rec.startPm)} → ${fmt(S.pm)}`, TX.summary.kpi.pm, bandOf(S.pm).name),
+      kpi(fmt(rec.cases), ...TX.summary.kpi.cases),
+      kpi(fmt(avoided24), ...TX.summary.kpi.avoided),
     ].join('');
     $('csChartPm').innerHTML = chartPm();
     $('csChartCases').innerHTML = chartCases();
     $('csChartImpact').innerHTML = chartImpact();
-    $('csTable').innerHTML = `<table><thead><tr><th>#</th><th>Palanca</th><th>Cambio</th><th>PM2.5 (µg/m³)</th><th>Efecto</th><th>Personas/h</th></tr></thead><tbody>${d.map((x) => {
+    $('csTable').innerHTML = `<table><thead><tr>${TX.summary.table.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${d.map((x) => {
       const dd = x.after - x.before, cls = dd < -0.5 ? 'good' : dd > 0.5 ? 'bad' : 'flat';
-      return `<tr><td>${x.n}</td><td><i class="dot" style="background:${ctx.colors[x.k]}"></i>${esc(NAME[x.k])}</td><td>${esc(panels[x.k].show(x.from))} → ${esc(panels[x.k].show(x.to))}</td><td>${fmt(x.before)} → ${fmt(x.after)}</td><td class="${cls}">${dd < -0.5 ? '▼ −' : dd > 0.5 ? '▲ +' : '= '}${fmt(Math.abs(dd))}</td><td>${fmt(x.rateB)} → ${fmt(x.rateA)}</td></tr>`;
+      return `<tr><td>${x.n}</td><td><i class="dot" style="background:${ctx.colors[x.k]}"></i>${esc(NAME[x.k])}</td><td>${esc(panels[x.k].show(x.from))} → ${esc(panels[x.k].show(x.to))}</td><td>${fmt(x.before)} → ${fmt(x.after)}</td><td class="${cls}">${TX.summary.effect(dd)}</td><td>${fmt(x.rateB)} → ${fmt(x.rateA)}</td></tr>`;
     }).join('')}</tbody></table>`;
-    $('csNote').textContent = `* Indicador ilustrativo: ${fmt(CASES_K)} personas con síntomas por hora por cada µg/m³ por encima de ${fmt(SAFE, 1)}. No es un modelo sanitario ni una alerta real. La estimación es del árbol de decisión (MAE ± ${fmt(MAE)} µg/m³). 1 s de juego = 1 min simulado.`;
+    $('csNote').textContent = TX.summary.note(CASES_K, SAFE, MAE);
     const box = $('crisisSummary');
     box.hidden = false; box.scrollTop = 0;
     $('csRepeat').focus({ preventScroll: true });
@@ -506,7 +508,7 @@ export function createCrisis(ctx) {
     const rows = d.map((x, i) => {
       const dd = x.after - x.before, y = 14 + i * rowH, w = Math.abs(dd) * sc;
       const c = dd < -0.5 ? '#3ecf8e' : dd > 0.5 ? '#ff6a5a' : '#9fb1bf';
-      const lbl = `${dd < -0.5 ? '▼ −' : dd > 0.5 ? '▲ +' : '= '}${fmt(Math.abs(dd))}`;
+      const lbl = TX.summary.effect(dd);
       return `<g class="hv"><text class="lb" x="8" y="${y + 15}">D${x.n} · ${esc(NAME[x.k])}</text>
         <rect x="${dd < 0 ? cx - w : cx}" y="${y + 3}" width="${Math.max(2, w)}" height="${rowH - 12}" rx="4" fill="${c}"/>
         <text class="lb" x="${dd < 0 ? cx + 6 : cx - 6}" y="${y + 15}" text-anchor="${dd < 0 ? 'start' : 'end'}">${lbl}</text>
@@ -514,7 +516,7 @@ export function createCrisis(ctx) {
     }).join('');
     return `<svg viewBox="0 0 ${W} ${h}" role="img" aria-label="Efecto de cada decisión en µg/m³">
       <line x1="${cx}" x2="${cx}" y1="6" y2="${h - 18}" stroke="#5d6b78" stroke-width="1"/>
-      ${rows}<text class="tk" x="${cx}" y="${h - 4}" text-anchor="middle">◀ más limpio · más turbio ▶</text></svg>`;
+      ${rows}<text class="tk" x="${cx}" y="${h - 4}" text-anchor="middle">${esc(TX.summary.axis)}</text></svg>`;
   }
   function niceTicks(max) {
     const raw = max / 4, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
@@ -525,9 +527,9 @@ export function createCrisis(ctx) {
   function setBanner(kind) {
     const b = $('crisisBanner');
     b.classList.toggle('ok', kind === 'ok');
-    $('cbKicker').textContent = kind === 'ok' ? 'Situación controlada' : 'Alerta atmosférica';
-    $('cbTitle').textContent = kind === 'ok' ? 'Ciudad estabilizada' : 'Episodio de contaminación extrema';
-    $('cbGoal').textContent = `Objetivo: bajar de ${fmt(TARGET, 1)} µg/m³`;
+    $('cbKicker').textContent = kind === 'ok' ? TX.banner.kickerOk : TX.banner.kickerAlert;
+    $('cbTitle').textContent = kind === 'ok' ? TX.banner.titleOk : TX.banner.titleAlert;
+    $('cbGoal').textContent = TX.banner.goal(TARGET);
   }
   function updateBanner(sev) {
     const band = bandOf(vis.pm);
@@ -538,9 +540,9 @@ export function createCrisis(ctx) {
     $('cbGoalFill').style.width = `${prog * 100}%`;
     $('cbCases').textContent = fmt(rec.cases);
     const rate = casesPerHour(S.pm);
-    $('cbRate').textContent = rate > 0 ? `+${fmt(rate)} por hora` : 'sin nuevos casos';
+    $('cbRate').textContent = TX.banner.rate(rate);
     if (phase !== 'win' && phase !== 'summary') {
-      $('cbTitle').textContent = sev > 0.66 ? 'Episodio de contaminación extrema' : sev > 0.33 ? 'La situación sigue siendo grave' : 'Casi controlada: un empujón más';
+      $('cbTitle').textContent = sev > 0.66 ? TX.banner.titleAlert : sev > 0.33 ? TX.banner.grave : TX.banner.almost;
     }
     $('crisisBanner').style.setProperty('--sev', String(sev));
   }
@@ -568,13 +570,13 @@ export function createCrisis(ctx) {
     }
     x.restore();
     const F = '"Libre Franklin", Arial, sans-serif';
-    x.fillStyle = '#ffffff'; x.font = `800 46px ${F}`; x.fillText(ok ? 'AIRE ESTABILIZADO' : 'ALERTA PM2.5 · PEKÍN', 250, 82);
+    x.fillStyle = '#ffffff'; x.font = `800 46px ${F}`; x.fillText(ok ? TX.billboard.ok : TX.billboard.alert, 250, 82);
     x.fillStyle = col; x.font = `900 112px ${F}`; x.shadowColor = col; x.shadowBlur = 20;
     const v = fmt(S.pm); x.fillText(v, 250, 196); const vw = x.measureText(v).width; x.shadowBlur = 0;
     x.font = `700 40px ${F}`; x.fillText('µg/m³', 266 + vw, 192);
     x.fillStyle = '#ffffff'; x.font = `600 32px ${F}`;
     const rate = casesPerHour(S.pm);
-    x.fillText(ok ? `${band.name} · gracias por actuar` : `${band.name} · ${fmt(rate)} personas con síntomas por hora`, 250, 252);
+    x.fillText(TX.billboard.line(ok, band.name, rate), 250, 252);
     bb.texture.needsUpdate = true;
   }
   function end(choice) {
