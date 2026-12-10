@@ -5,22 +5,24 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { DATA, predictPath, bandOf, smogLevel, MAE, LEAVES, iwsFromSlider, sliderFromIws, IWS_MIN, IWS_MAX } from './model.js';
+import { DATA, bandOf, smogLevel, MAE, LEAVES, sliderFromIws } from './model.js';
+import { FEATURES, KEYS, clampFeature, outOfRange, predictState } from './features.js';
+import { INITIAL, HUD_METER_MAX, MISSIONS as GOALS, PRESETS as SCENARIOS } from './config.js';
+import { T } from './i18n/index.js';
 import { buildCity } from './city.js';
 import { buildLab, ROOM } from './lab.js';
 import { SilhouettePass } from './fx.js';
 import { createCrisis } from './crisis.js';
-import { Q, PRESETS as QPRESETS, pixelRatio, sampleFrame, onQualityChange, getChoice, setChoice } from './quality.js';
+import { Q, pixelRatio, sampleFrame, onQualityChange, getChoice, setChoice } from './quality.js';
 import { $, fmt, clamp, esc, DEBUG } from './util.js';
 import { touch } from './touch.js';
 
-const RNG = DATA.ranges;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const stage = $('paperStage');
 const modePick = $('modePick');
 
 // ================================================================ estado
-const S = { hour: 15, temp: 14, iws: 5.4, pm: 0, path: [0], leaf: 0 };
+const S = { ...INITIAL, pm: 0, path: [0], leaf: 0 };
 const discovered = new Set();
 let refPm = null; // referencia para la misión del viento (misma hora y temperatura)
 let mode = null;  // 'free' (inmersivo) | 'guided' (guiado) · null mientras se ve el periódico
@@ -136,15 +138,7 @@ const ready = fontsReady.then(() => {
 });
 
 // ================================================================ etiquetas flotantes
-const LABELS = {
-  hour: ['Reloj', 'Hora del día'],
-  temp: ['Termómetro', 'Temperatura'],
-  iws: ['Acumulador eólico', 'Viento acumulado'],
-  board: ['Corchera', 'Tendencias en directo'],
-  tree: ['Holo-árbol', 'Cómo piensa el modelo'],
-  paper: ['Periódico', 'Hallazgos del análisis'],
-  alarm: ['Botón rojo', 'Simulador de crisis'],
-};
+const LABELS = T.labels;
 const labelEls = {};
 function buildLabels() {
   const host = $('labels');
@@ -161,13 +155,10 @@ function buildLabels() {
   }
 }
 function labelValue(id) {
-  if (id === 'hour') return `${String(S.hour).padStart(2, '0')}:00 h`;
-  if (id === 'temp') return `${fmt(S.temp, 1)} °C`;
-  if (id === 'iws') return `Iws ${fmt(S.iws, S.iws < 10 ? 1 : 0)}`;
-  if (id === 'tree') return `${discovered.size}/${LEAVES.length} microclimas`;
-  if (id === 'board') return 'clic para ampliar';
-  if (id === 'alarm') return 'pulsar para empezar';
-  return 'clic para leer';
+  const v = T.labelValue[id] ?? T.labelValue.paper;
+  if (FEATURES[id]) return v(S[id]);
+  if (id === 'tree') return v(discovered.size, LEAVES.length);
+  return v;
 }
 
 // ================================================================ parámetros → estimación → todo lo demás
@@ -175,10 +166,8 @@ let lastPm = null, boardsDirty = true;
 function setParams(p, source) {
   const prev = { ...S };
   Object.assign(S, p);
-  S.hour = Math.round(clamp(S.hour, 0, 23));
-  S.temp = clamp(S.temp, RNG.TEMP.min, RNG.TEMP.max);
-  S.iws = clamp(S.iws, IWS_MIN, IWS_MAX);
-  const r = predictPath(S.hour, S.temp, S.iws);
+  for (const k of KEYS) S[k] = clampFeature(k, S[k]);
+  const r = predictState(S);
   S.pm = r.value; S.path = r.path; S.leaf = r.leaf;
   const newLeaf = !discovered.has(r.leaf);
   discovered.add(r.leaf);
@@ -191,47 +180,37 @@ function setParams(p, source) {
   $('bandDot').style.background = band.color;
   $('reading').style.setProperty('--band', band.color);
   $('maeValue').textContent = fmt(MAE, 0);
-  $('meterMark').style.left = `${Math.min(100, (S.pm / 200) * 100)}%`;
-  $('vHour').textContent = `${String(S.hour).padStart(2, '0')}:00 h`;
-  $('vTemp').textContent = `${fmt(S.temp, 1)} °C`;
-  $('vIws').textContent = fmt(S.iws, S.iws < 10 ? 1 : 0);
-  $('rTemp').textContent = rangeNote('TEMP', S.temp);
-  $('rIws').textContent = rangeNote('Iws', S.iws);
-  $('rTemp').classList.toggle('warn', outOfRange('TEMP', S.temp));
-  $('rIws').classList.toggle('warn', outOfRange('Iws', S.iws));
+  $('meterMark').style.left = `${Math.min(100, (S.pm / HUD_METER_MAX) * 100)}%`;
+  $('vHour').textContent = T.hud.paramValue.hour(S.hour);
+  $('vTemp').textContent = T.hud.paramValue.temp(S.temp);
+  $('vIws').textContent = T.hud.paramValue.iws(S.iws);
+  for (const [k, id] of [['temp', 'rTemp'], ['iws', 'rIws']]) {
+    $(id).textContent = rangeNote(k, S[k]);
+    $(id).classList.toggle('warn', outOfRange(k, S[k]));
+  }
   if (lastPm !== null && Math.abs(lastPm - S.pm) > 0.05) {
     const d = S.pm - lastPm;
     const el = $('delta');
-    el.textContent = `${d > 0 ? '▲ +' : '▼ −'}${fmt(Math.abs(d))} µg/m³ ${d > 0 ? 'más turbio' : 'más limpio'}`;
+    el.textContent = T.hud.delta(d);
     el.className = `hud-delta show ${d > 0 ? 'up' : 'down'}`;
     clearTimeout(el._t); el._t = setTimeout(() => (el.className = 'hud-delta'), 2600);
   }
   lastPm = S.pm;
   $('leafCount').textContent = `${discovered.size}/${LEAVES.length}`;
   $('leafFill').style.width = `${(discovered.size / LEAVES.length) * 100}%`;
-  if (newLeaf && source !== 'init' && source !== 'crisis') toast(`Nuevo microclima descubierto (${discovered.size}/${LEAVES.length})`, 'leaf');
+  if (newLeaf && source !== 'init' && source !== 'crisis') toast(T.toasts.newLeaf(discovered.size, LEAVES.length), 'leaf');
 
   if (!$('panel').hidden) syncPanel();
   checkMissions(source, prev);
   boardsDirty = true;
 }
-function outOfRange(k, v) { return v < RNG[k].p1 || v > RNG[k].p99; }
 function rangeNote(k, v) {
-  const r = RNG[k];
-  if (outOfRange(k, v)) return 'fuera de lo habitual: el modelo extrapola';
-  return k === 'TEMP' ? `habitual ${fmt(r.p5)} a ${fmt(r.p95)} °C` : `habitual ${fmt(r.p5, 1)} a ${fmt(r.p95)}`;
+  return outOfRange(k, v) ? T.hud.extrapolates : T.hud.usual[k](FEATURES[k].range);
 }
 
 // ================================================================ misiones
-const MISSIONS = [
-  { id: 'touch', t: 'Primer ajuste', d: 'Cambia cualquier objeto brillante.' },
-  { id: 'wind', t: 'El barrendero invisible', d: 'Con la misma hora y temperatura, reduce la estimación a la mitad solo con el viento.' },
-  { id: 'blue', t: 'Cielo azul', d: 'Consigue una estimación por debajo de 35 µg/m³.' },
-  { id: 'dark', t: 'Día gris', d: 'Encuentra un escenario por encima de 175 µg/m³.' },
-  { id: 'leaves', t: 'Cazador de microclimas', d: `Descubre 12 de los ${LEAVES.length} microclimas del árbol.` },
-  { id: 'read', t: 'Analista', d: 'Amplía la corchera y el holo-árbol.' },
-  { id: 'crisis', t: 'Gestor de crisis', d: 'Pulsa el botón rojo y estabiliza la ciudad.' },
-];
+const MISSION_ARGS = { blue: [GOALS.blueBelow], dark: [GOALS.darkAbove], leaves: [GOALS.leaves, LEAVES.length] };
+const MISSIONS = Object.entries(T.missions).map(([id, [t, d]]) => ({ id, t, d: d(...(MISSION_ARGS[id] || [])) }));
 const done = new Set();
 const seen = new Set();
 function renderMissions() {
@@ -243,15 +222,15 @@ function complete(id) {
   done.add(id);
   renderMissions();
   const m = MISSIONS.find((x) => x.id === id);
-  toast(`Misión cumplida: ${m.t}`, 'mission');
+  toast(T.toasts.mission(m.t), 'mission');
   if (done.size === MISSIONS.length) setTimeout(() => { $('cert').hidden = false; exitLock(); }, 1400);
 }
 function checkMissions(source, prev) {
   if (source === 'init' || source === 'crisis') return;
   complete('touch');
-  if (S.pm < 35) complete('blue');
-  if (S.pm > 175) complete('dark');
-  if (discovered.size >= 12) complete('leaves');
+  if (S.pm < GOALS.blueBelow) complete('blue');
+  if (S.pm > GOALS.darkAbove) complete('dark');
+  if (discovered.size >= GOALS.leaves) complete('leaves');
   if (prev.iws !== S.iws && prev.hour === S.hour && prev.temp === S.temp && refPm && S.pm <= refPm / 2) complete('wind');
 }
 renderMissions();
@@ -279,64 +258,28 @@ function nextToast() {
 // ================================================================ tarjeta de ajuste
 // Doble uso: en modo inmersivo es un panel modal que se abre al usar un objeto;
 // en modo guiado es una tarjeta fija abajo que acompaña al objeto destacado.
-const PANELS = {
-  hour: {
-    kicker: 'Reloj de 24 h', title: 'Hora del día',
-    desc: 'En los datos, la noche concentra más PM2.5 que la tarde: de madrugada el aire se queda pegado a la ciudad. El cielo del ventanal sigue a la hora; la bruma, a la estimación.',
-    toS: (v) => v / 23, fromS: (s) => Math.round(s * 23), show: (v) => `${String(v).padStart(2, '0')}:00 h`,
-    ticks: [0, 6, 12, 18, 23].map((h) => [h / 23, `${h} h`]), zone: null, range: 'Rango válido: 0 a 23 h.', step: 1 / 23,
-  },
-  temp: {
-    kicker: 'Termómetro', title: 'Temperatura',
-    desc: 'Sola apenas explica el PM2.5, pero el árbol la combina con el viento: los días fríos en calma suelen ser los más turbios.',
-    toS: (v) => (v - RNG.TEMP.min) / (RNG.TEMP.max - RNG.TEMP.min), fromS: (s) => Math.round((RNG.TEMP.min + s * (RNG.TEMP.max - RNG.TEMP.min)) * 2) / 2,
-    show: (v) => `${fmt(v, 1)} °C`, step: 0.5 / (RNG.TEMP.max - RNG.TEMP.min),
-    ticks: [-15, 0, 15, 30, 40].map((v) => [(v - RNG.TEMP.min) / (RNG.TEMP.max - RNG.TEMP.min), `${v}°`]),
-    zone: [RNG.TEMP.p5, RNG.TEMP.p95],
-    range: `Registrado en 2010–14: ${fmt(RNG.TEMP.min)} a ${fmt(RNG.TEMP.max)} °C. La franja clara marca el 90 % central (${fmt(RNG.TEMP.p5)} a ${fmt(RNG.TEMP.p95)} °C).`,
-  },
-  iws: {
-    kicker: 'Acumulador eólico', title: 'Viento acumulado (Iws)',
-    desc: 'El depósito se llena mientras el viento sopla en la misma dirección y se vacía cuando cambia. Cuanto más lleno, más tiempo lleva el viento barriendo la ciudad.',
-    toS: (v) => sliderFromIws(v), fromS: (s) => iwsFromSlider(s), show: (v) => `${fmt(v, v < 10 ? 1 : 0)} m/s acum.`, step: 0.004,
-    ticks: [1, 5, 20, 100, 400].map((v) => [sliderFromIws(v), String(v)]),
-    zone: [RNG.Iws.p5, RNG.Iws.p95],
-    range: `Escala logarítmica. Registrado: ${fmt(RNG.Iws.min, 2)} a ${fmt(RNG.Iws.max)}. Franja clara: 90 % central (${fmt(RNG.Iws.p5, 1)} a ${fmt(RNG.Iws.p95)}). Mediana: ${fmt(RNG.Iws.p50, 1)}.`,
-  },
-};
+// Tarjetas de los parámetros: se construyen del registro de variables (features.js) y de los textos.
+const PANELS = Object.fromEntries(KEYS.map((k) => {
+  const f = FEATURES[k], tx = T.features[k];
+  return [k, {
+    kicker: tx.kicker, title: tx.long, desc: T.panels[k].desc, range: T.panels[k].range(f.range),
+    toS: f.toS, fromS: f.fromS, step: f.step, ticks: f.ticks, zone: f.zone, show: T.hud.panelValue[k],
+  }];
+}));
 // Objetos que no son parámetros: la tarjeta explica y ofrece una acción.
-const INFO = {
-  window: {
-    color: '#9fd3ff', kicker: 'Vista a Pekín', title: 'El ventanal',
-    desc: 'La bruma, el color del cielo, las partículas y la distancia a la que se ven las montañas siguen a la estimación del modelo. Cambia un parámetro y observa la ciudad.',
-  },
-  board: {
-    color: '#f3b23a', kicker: 'Corchera', title: 'Tendencias en directo',
-    desc: 'Cinco tarjetas comparan las medias reales de 2010–2014 (en gris) con lo que estima el modelo con tus valores (en color). Se redibujan con cada cambio.',
-    actions: [['Ampliar la corchera', () => openZoom('board')]],
-  },
-  tree: {
-    color: '#7fe8ff', kicker: 'Holo-árbol', title: 'Cómo piensa el modelo',
-    desc: `El árbol hace hasta ${DATA.model.max_depth} preguntas sobre la hora, la temperatura y el viento. Tu escenario recorre el camino iluminado hasta uno de los ${LEAVES.length} microclimas.`,
-    actions: [['Ampliar el árbol', () => openZoom('tree')]],
-  },
-  alarm: {
-    color: '#ff4d4d', kicker: 'Simulador de emergencias', title: 'El botón rojo',
-    desc: 'Lanza un episodio de contaminación extrema: sirenas, alerta en la ciudad y gente que enferma. Tendrás que mover la hora, la temperatura o el viento hasta estabilizar Pekín.',
-    actions: [['Iniciar la simulación', () => crisis.start()]],
-  },
-  paper: {
-    color: '#ffffff', kicker: 'Periódico', title: 'El Observador del Aire',
-    desc: 'La portada resume los patrones que encontramos en los datos de 2010 a 2014: hora, estación, temperatura y viento.',
-    actions: [['Leer el periódico', () => showPaper()]],
-  },
+const INFO_ACTIONS = {
+  board: () => openZoom('board'),
+  tree: () => openZoom('tree'),
+  alarm: () => crisis.start(),
+  paper: () => showPaper(),
 };
-const PRESETS = [
-  { n: 'Noche de invierno en calma', p: { hour: 23, temp: -2, iws: 0.9 } },
-  { n: 'Tarde de verano con brisa', p: { hour: 15, temp: 29, iws: 25 } },
-  { n: 'Mañana tras un frente del noroeste', p: { hour: 9, temp: 2, iws: 180 } },
-  { n: 'Noche de otoño sin viento', p: { hour: 22, temp: 12, iws: 0.9 } },
-];
+const INFO_COLORS = { window: '#9fd3ff', board: '#f3b23a', tree: '#7fe8ff', alarm: '#ff4d4d', paper: '#ffffff' };
+const INFO = Object.fromEntries(Object.entries(T.info).map(([id, tx]) => [id, {
+  color: INFO_COLORS[id], kicker: tx.kicker, title: tx.title,
+  desc: typeof tx.desc === 'function' ? tx.desc(DATA.model.max_depth, LEAVES.length) : tx.desc,
+  actions: INFO_ACTIONS[id] ? [[tx.action, INFO_ACTIONS[id]]] : undefined,
+}]));
+const PRESETS = SCENARIOS.map((p, i) => ({ n: T.presets[i], p }));
 let panelOpen = null; // id del parámetro que muestra la tarjeta (hour/temp/iws) o null
 let infoOpen = null;  // id del objeto informativo que muestra la tarjeta en modo guiado
 let wasLocked = false;
@@ -394,7 +337,7 @@ function syncPanel() {
   }
   if (infoOpen === 'window') document.querySelectorAll('[data-chip]').forEach((el) => (el.textContent = labelValue(el.dataset.chip)));
   const band = bandOf(S.pm);
-  $('panelPm').textContent = `${fmt(S.pm)} µg/m³ · ${band.name}`;
+  $('panelPm').textContent = T.hud.live(S.pm, band.name);
   $('panelPm').style.color = band.color;
 }
 slider.addEventListener('input', () => setParams({ [panelOpen]: PANELS[panelOpen].fromS(Number(slider.value)) }, 'panel'));
@@ -423,9 +366,7 @@ function openZoom(id) {
   const host = $('zoomHost');
   host.innerHTML = '';
   host.appendChild(id === 'board' ? labApi.parts.cork.canvas : labApi.parts.holo.canvas);
-  $('zoomNote').textContent = id === 'board'
-    ? 'Las líneas de color son el modelo evaluado con tus valores actuales; las grises, las medias reales de 2010–2014. Se actualizan en directo.'
-    : 'Cada pregunta del árbol divide los datos en dos. Tu escenario recorre el camino iluminado hasta un microclima: su valor es la media de las horas de entrenamiento que cayeron ahí.';
+  $('zoomNote').textContent = T.zoom[id];
   $('zoom').hidden = false;
   seen.add(id);
   if (seen.has('board') && seen.has('tree')) complete('read');
@@ -470,21 +411,21 @@ function setMode(m, entering = false) {
   mode = m;
   document.body.classList.toggle('guided', m === 'guided');
   document.body.classList.toggle('free', m === 'free');
-  $('modeTitle').textContent = m === 'guided' ? 'Pasar a modo libre' : 'Pasar a modo guiado';
-  $('modeSub').textContent = m === 'guided' ? 'Muévete en primera persona' : 'Recorre los objetos con flechas';
+  $('modeTitle').textContent = m === 'guided' ? T.mode.toFree : T.mode.toGuided;
+  $('modeSub').textContent = m === 'guided' ? T.mode.toFreeSub : T.mode.toGuidedSub;
   keys.clear(); vel.set(0, 0, 0);
   if (m === 'guided') {
     exitLock(); wasLocked = false;
     $('zoom').hidden = true;
     $('missions').classList.add('collapsed'); $('missionToggle').setAttribute('aria-expanded', 'false'); // deja libre la flecha derecha
     guideGo(entering ? 0 : nearestStop());
-    if (entering) setTimeout(() => toast('Usa las flechas ◀ ▶ para recorrer los objetos'), 900);
+    if (entering) setTimeout(() => toast(T.toasts.guided), 900);
   } else {
     $('panel').hidden = true; panelOpen = null; infoOpen = null;
     const roomy = innerWidth > 980 && innerHeight > 620; // en pantallas pequeñas las misiones empiezan plegadas
     $('missions').classList.toggle('collapsed', !roomy); $('missionToggle').setAttribute('aria-expanded', String(roomy));
     tween = null; tYaw = yaw; tPitch = pitch;
-    if (touch.on) setTimeout(() => toast('Joystick para caminar · arrastra para mirar · toca un objeto'), entering ? 900 : 200);
+    if (touch.on) setTimeout(() => toast(T.toasts.touch), entering ? 900 : 200);
   }
 }
 $('modeBtn').addEventListener('click', () => setMode(mode === 'guided' ? 'free' : 'guided'));
@@ -492,14 +433,14 @@ $('modeBtn').addEventListener('click', () => setMode(mode === 'guided' ? 'free' 
 // ================================================================ modo guiado
 // Paradas en el orden en que aparecen al girar a la derecha desde el ventanal.
 const STOPS = [
-  { id: 'window', name: 'Ventanal', pos: [0, EYE, -0.6], at: [0, 2.6, -30], flat: true },
-  { id: 'iws', name: 'Acumulador', pos: [2.45, 1.95, 1.55], at: [4.3, 2.15, -3.5] },
-  { id: 'alarm', name: 'Botón rojo', pos: [5.75, 1.95, -0.85], at: [ROOM.x1 - 0.75, 1.55, -2.9] },
-  { id: 'board', name: 'Corchera', pos: [4.3, 1.85, 1.4], at: [ROOM.x1, 2.4, 1.4] },
-  { id: 'paper', name: 'Periódico', pos: [0, 1.95, 3.35], at: [0, 1.25, 5.55] },
-  { id: 'tree', name: 'Holo-árbol', pos: [-5.35, 1.85, 3.4], at: [ROOM.x0, 2.35, 3.4] },
-  { id: 'hour', name: 'Reloj', pos: [-5.0, 1.8, -2.0], at: [ROOM.x0, 2.55, -2.6] },
-  { id: 'temp', name: 'Termómetro', pos: [-2.55, 1.85, 0.95], at: [-4.2, 1.8, -3.6] },
+  { id: 'window', name: T.stops.window, pos: [0, EYE, -0.6], at: [0, 2.6, -30], flat: true },
+  { id: 'iws', name: T.stops.iws, pos: [2.45, 1.95, 1.55], at: [4.3, 2.15, -3.5] },
+  { id: 'alarm', name: T.stops.alarm, pos: [5.75, 1.95, -0.85], at: [ROOM.x1 - 0.75, 1.55, -2.9] },
+  { id: 'board', name: T.stops.board, pos: [4.3, 1.85, 1.4], at: [ROOM.x1, 2.4, 1.4] },
+  { id: 'paper', name: T.stops.paper, pos: [0, 1.95, 3.35], at: [0, 1.25, 5.55] },
+  { id: 'tree', name: T.stops.tree, pos: [-5.35, 1.85, 3.4], at: [ROOM.x0, 2.35, 3.4] },
+  { id: 'hour', name: T.stops.hour, pos: [-5.0, 1.8, -2.0], at: [ROOM.x0, 2.55, -2.6] },
+  { id: 'temp', name: T.stops.temp, pos: [-2.55, 1.85, 0.95], at: [-4.2, 1.8, -3.6] },
 ];
 let gi = 0;
 // Vista del ventanal durante la crisis: algo desplazada para que el cartel de la ciudad no quede
@@ -647,9 +588,7 @@ canvas.addEventListener('wheel', (e) => {
   if (!hovered || !PANELS[hovered] || crisis.active) return;
   e.preventDefault();
   const dir = e.deltaY < 0 ? 1 : -1;
-  if (hovered === 'hour') setParams({ hour: (S.hour + dir + 24) % 24 }, 'wheel');
-  else if (hovered === 'temp') setParams({ temp: S.temp + dir }, 'wheel');
-  else setParams({ iws: iwsFromSlider(clamp(sliderFromIws(S.iws) + dir * 0.03, 0, 1)) }, 'wheel');
+  setParams({ [hovered]: FEATURES[hovered].wheel(S[hovered], dir) }, 'wheel');
 }, { passive: false });
 
 // viajes de cámara (barra "Ir a" del modo inmersivo y flechas del modo guiado)
@@ -711,10 +650,7 @@ stickEl.addEventListener('pointercancel', endStick);
 function renderQualityMenu() {
   const c = getChoice();
   document.querySelectorAll('#qualityMenu [data-q]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.q === c)));
-  const fps = Q.fps ? ` · ${fmt(Q.fps)} FPS` : '';
-  const res = Q.scale < 0.999 ? ` · resolución ${fmt(Q.scale * 100)} %` : '';
-  const note = (Q.tier === 'low') !== Q.lambert ? ' Los materiales simplificados cambian al recargar la página.' : '';
-  $('qualityNow').textContent = `Ahora: ${QPRESETS[Q.tier].name}${fps}${res}.${note}`;
+  $('qualityNow').textContent = T.quality.now(T.quality.tiers[Q.tier], Q.fps, Q.scale, (Q.tier === 'low') !== Q.lambert);
 }
 $('qualityBtn').addEventListener('click', () => {
   const m = $('qualityMenu');
@@ -904,11 +840,12 @@ function loop(now = performance.now()) {
   const pr = $('prompt');
   if (hovered && free && !panelOpen) {
     pr.hidden = false;
-    pr.textContent = PANELS[hovered] ? `Clic: ajustar ${LABELS[hovered][1].toLowerCase()} · Rueda: ajuste rápido` : `Clic: ${hovered === 'paper' ? 'leer el periódico' : hovered === 'alarm' ? 'iniciar la simulación de crisis' : 'ampliar'}`;
-    canvas.style.cursor = 'pointer';
+    const txt = PANELS[hovered] ? T.prompt.adjust(LABELS[hovered][1]) : (T.prompt[hovered] ?? T.prompt.zoom);
+    if (pr.textContent !== txt) pr.textContent = txt; // sin escrituras en el DOM si no cambia
+    setCursor('pointer');
   } else {
     pr.hidden = true;
-    canvas.style.cursor = locked ? 'none' : hovered ? 'pointer' : (free ? 'crosshair' : 'grab');
+    setCursor(locked ? 'none' : hovered ? 'pointer' : (free ? 'crosshair' : 'grab'));
   }
   // aviso "haz clic para tomar el control" cuando el ratón está libre en modo inmersivo
   const hint = free && !locked && !touch.on && !drag && $('panel').hidden && $('zoom').hidden && $('cert').hidden;
@@ -919,6 +856,9 @@ function loop(now = performance.now()) {
   if (Q.post) composer.render(); else renderer.render(scene, camera);
   camera.position.sub(crisis.shakePos);
 }
+
+let cursorNow = '';
+function setCursor(c) { if (c !== cursorNow) { cursorNow = c; canvas.style.cursor = c; } }
 
 const proj = new THREE.Vector3();
 function updateLabels() {
@@ -933,7 +873,8 @@ function updateLabels() {
     el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%) scale(${s.toFixed(3)})`;
     const o = Math.round(Math.min(1, (16 - dist) / 4) * 50) / 50;
     if (o !== el._o) { el._o = o; el.style.opacity = o; }
-    el.classList.toggle('hot', hovered === it.id || selId === it.id);
+    const hot = hovered === it.id || selId === it.id;
+    if (hot !== el._h) { el._h = hot; el.classList.toggle('hot', hot); }
     const t = labelValue(it.id);
     if (t !== el._t) { el._t = t; el._s.textContent = t; }
   }

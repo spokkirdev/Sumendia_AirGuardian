@@ -1,16 +1,19 @@
 // Modelo exportado desde analysis/analyze.py (DecisionTreeRegressor, max_depth=5)
-if (!globalThis.AG_DATA) {
-  const err = new Error('Faltan los datos del modelo (window.AG_DATA): ejecuta «uv run analysis/analyze.py».');
-  err.agKind = 'data'; // boot.js muestra el aviso adecuado
-  throw err;
-}
+import { validate } from './contract.js';
+import { SMOG, IWS_RANGE } from './config.js';
+import { T } from './i18n/index.js';
+
+const dataError = (msg) => Object.assign(new Error(msg), { agKind: 'data' }); // boot.js muestra el aviso adecuado
+if (!globalThis.AG_DATA) throw dataError('Faltan los datos del modelo (window.AG_DATA): ejecuta «uv run analysis/analyze.py».');
+const problems = validate(globalThis.AG_DATA);
+if (problems.length) throw dataError(`Datos del modelo incompatibles: ${problems.join('; ')}`);
+
 export const DATA = globalThis.AG_DATA;
 const NODES = DATA.model.nodes;
 const FEAT = DATA.model.features; // ["hour","TEMP","Iws"]
 
-/** Recorre el árbol exactamente igual que scikit-learn (x <= umbral → izquierda). */
-export function predictPath(hour, temp, iws) {
-  const x = [hour, temp, iws];
+/** Recorre el árbol exactamente igual que scikit-learn (x <= umbral → izquierda). x en el orden de FEAT. */
+export function predictVector(x) {
   const path = [0];
   let i = 0;
   while (NODES[i].f !== -1) {
@@ -19,53 +22,54 @@ export function predictPath(hour, temp, iws) {
   }
   return { value: NODES[i].v, leaf: i, path, n: NODES[i].n };
 }
-export const predict = (h, t, w) => predictPath(h, t, w).value;
+/** Atajo posicional (hora, temperatura, viento): el orden de FEAT. */
+export const predictPath = (...x) => predictVector(x);
+export const predict = (...x) => predictVector(x).value;
 
 export const LEAVES = NODES.map((n, i) => (n.f === -1 ? i : -1)).filter((i) => i >= 0);
 export const MAE = DATA.model.metrics.mae;
 
 /** Regla legible de la hoja actual (condiciones combinadas por variable). */
 export function ruleFor(path) {
-  const lim = { hour: [-Infinity, Infinity], TEMP: [-Infinity, Infinity], Iws: [-Infinity, Infinity] };
+  const lim = Object.fromEntries(FEAT.map((f) => [f, [-Infinity, Infinity]]));
   for (let k = 0; k < path.length - 1; k++) {
     const n = NODES[path[k]];
     const name = FEAT[n.f];
     if (path[k + 1] === n.l) lim[name][1] = Math.min(lim[name][1], n.t);
     else lim[name][0] = Math.max(lim[name][0], n.t);
   }
-  const fmt = { hour: (v) => `${v}h`, TEMP: (v) => `${v} °C`, Iws: (v) => `${v}` };
-  const label = { hour: 'Hora', TEMP: 'Temp.', Iws: 'Viento acum.' };
   const parts = [];
   for (const k of FEAT) {
     const [lo, hi] = lim[k];
     if (lo === -Infinity && hi === Infinity) continue;
-    const r = (v) => fmt[k](Math.round(v * 10) / 10);
-    if (lo === -Infinity) parts.push(`${label[k]} ≤ ${r(hi)}`);
-    else if (hi === Infinity) parts.push(`${label[k]} > ${r(lo)}`);
-    else parts.push(`${r(lo)} < ${label[k]} ≤ ${r(hi)}`);
+    const { label, value } = T.columns[k];
+    const r = (v) => value(Math.round(v * 10) / 10);
+    if (lo === -Infinity) parts.push(`${label} ≤ ${r(hi)}`);
+    else if (hi === Infinity) parts.push(`${label} > ${r(lo)}`);
+    else parts.push(`${r(lo)} < ${label} ≤ ${r(hi)}`);
   }
   return parts;
 }
 
-/** Escala de referencia (cortes de la EPA para PM2.5, solo orientativa). */
+/** Escala de referencia (cortes de la EPA para PM2.5, solo orientativa). Nombres en i18n. */
 export const BANDS = [
-  { max: 12, name: 'Aire limpio', color: '#3ecf8e' },
-  { max: 35.4, name: 'Moderado', color: '#c7d93b' },
-  { max: 55.4, name: 'Elevado', color: '#f5b83d' },
-  { max: 150.4, name: 'Alto', color: '#f07a3a' },
-  { max: 250.4, name: 'Muy alto', color: '#d8434e' },
-  { max: Infinity, name: 'Extremo', color: '#8e3b9e' },
+  { max: 12, name: T.bands[0], color: '#3ecf8e' },
+  { max: 35.4, name: T.bands[1], color: '#c7d93b' },
+  { max: 55.4, name: T.bands[2], color: '#f5b83d' },
+  { max: 150.4, name: T.bands[3], color: '#f07a3a' },
+  { max: 250.4, name: T.bands[4], color: '#d8434e' },
+  { max: Infinity, name: T.bands[5], color: '#8e3b9e' },
 ];
 export const bandOf = (p) => BANDS.find((b) => p <= b.max);
 
 /** 0 = cielo limpio, 1 = la peor niebla que puede dar el modelo. */
 export function smogLevel(p) {
-  const t = Math.min(1, Math.max(0, (p - 15) / 170));
-  return t ** 0.9;
+  const t = Math.min(1, Math.max(0, (p - SMOG.start) / SMOG.span));
+  return t ** SMOG.gamma;
 }
 
 // --- curvas de dependencia: el modelo evaluado variando una sola variable
-export const IWS_MIN = 0.45, IWS_MAX = 400;
+export const IWS_MIN = IWS_RANGE.min, IWS_MAX = IWS_RANGE.max;
 export const iwsFromSlider = (s) => IWS_MIN * (IWS_MAX / IWS_MIN) ** s;
 export const sliderFromIws = (v) => Math.log(v / IWS_MIN) / Math.log(IWS_MAX / IWS_MIN);
 

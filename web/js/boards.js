@@ -2,6 +2,9 @@
 import * as THREE from 'three';
 import { DATA, BANDS, bandOf, curveHour, curveTemp, curveIws, iwsFromSlider, sliderFromIws, predict, ruleFor, IWS_MIN, IWS_MAX } from './model.js';
 import { fmt } from './util.js';
+import { T } from './i18n/index.js';
+
+const TB = T.boards;
 
 const P = DATA.patterns;
 const NODES = DATA.model.nodes;
@@ -77,7 +80,7 @@ export function makeCorkboard() {
     const yMax = 200, yT = [0, 50, 100, 150, 200];
 
     // 1 · por hora
-    let done = card(70, 70, 900, 540, -0.012, 'PM2.5 según la hora', `Gris: media real 2010–14 · Color: modelo con ${fmt(temp)} °C e Iws ${fmt(iws, 1)}`);
+    let done = card(70, 70, 900, 540, -0.012, TB.hour[0], TB.hour[1](temp, iws));
     {
       const ox = 90, oy = 150, w = 760, h = 320;
       axes(ox, oy, w, h, yMax, yT);
@@ -97,7 +100,7 @@ export function makeCorkboard() {
     done();
 
     // 2 · viento
-    done = card(1050, 60, 930, 560, 0.01, 'El viento limpia el aire', 'Barras: media real por tramo de Iws · Línea: modelo (escala logarítmica)');
+    done = card(1050, 60, 930, 560, 0.01, TB.wind[0], TB.wind[1]());
     {
       const ox = 100, oy = 150, w = 780, h = 320;
       axes(ox, oy, w, h, yMax, yT);
@@ -118,7 +121,7 @@ export function makeCorkboard() {
     done();
 
     // 3 · temperatura
-    done = card(80, 690, 880, 530, 0.008, 'Y la temperatura…', `Barras: media real por tramo · Línea: modelo a las ${hour} h con Iws ${fmt(iws, 1)}`);
+    done = card(80, 690, 880, 530, 0.008, TB.temp[0], TB.temp[1](hour, iws));
     {
       const ox = 90, oy = 150, w = 740, h = 300;
       axes(ox, oy, w, h, yMax, yT);
@@ -139,7 +142,7 @@ export function makeCorkboard() {
     done();
 
     // 4 · mapa de calor hora × viento
-    done = card(1030, 680, 620, 540, -0.015, 'Mapa hora × viento', `Modelo con ${fmt(temp)} °C · cada celda es una estimación`);
+    done = card(1030, 680, 620, 540, -0.015, TB.heat[0], TB.heat[1](temp));
     {
       const ox = 80, oy = 140, w = 500, h = 330, nx = 24, ny = 30;
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
@@ -160,7 +163,7 @@ export function makeCorkboard() {
 
     // 5 · post-it con historial
     history.push(pm); if (history.length > 40) history.shift();
-    done = card(1700, 700, 300, 320, 0.05, 'Tu rastro', 'Últimos escenarios', '#ffe873');
+    done = card(1700, 700, 300, 320, 0.05, TB.trail[0], TB.trail[1](), '#ffe873');
     {
       const ox = 28, oy = 140, w = 244, h = 120;
       x.strokeStyle = '#1d1b18'; x.lineWidth = 4; x.beginPath();
@@ -170,7 +173,7 @@ export function makeCorkboard() {
       });
       x.stroke();
       x.font = `700 36px ${HAND}`; x.fillStyle = '#1d1b18';
-      x.fillText(`mín ${fmt(Math.min(...history))} · máx ${fmt(Math.max(...history))}`, 28, 300);
+      x.fillText(TB.trailRange(Math.min(...history), Math.max(...history)), 28, 300);
     }
     done();
 
@@ -214,9 +217,9 @@ export function makeHoloTree() {
     for (let yy = 0; yy < H; yy += 6) { x.beginPath(); x.moveTo(0, yy); x.lineTo(W, yy); x.stroke(); }
 
     x.fillStyle = '#7fe8ff'; x.font = `800 38px ${SANS}`;
-    x.fillText('Cómo piensa el modelo', 60, 70);
+    x.fillText(TB.holoTitle, 60, 70);
     x.fillStyle = 'rgba(160,230,255,.75)'; x.font = `500 22px ${SANS}`;
-    x.fillText(`Árbol de decisión · 5 preguntas · ${nLeaves} microclimas · MAE ${fmt(DATA.model.metrics.mae, 1)} µg/m³`, 60, 106);
+    x.fillText(TB.holoSub(DATA.model.max_depth, nLeaves, DATA.model.metrics.mae), 60, 106);
 
     // aristas
     NODES.forEach((n, i) => {
@@ -252,9 +255,9 @@ export function makeHoloTree() {
     x.fillStyle = bandOf(pm).color; x.font = `800 44px ${SANS}`;
     x.fillText(`${fmt(pm)} µg/m³`, 70, H - 82);
     x.fillStyle = '#dff8ff'; x.font = `500 25px ${SANS}`;
-    x.fillText(`Microclima activo: ${rule.join('  ·  ')}`, 330, H - 90);
+    x.fillText(TB.holoRule(rule.join('  ·  ')), 330, H - 90);
     x.fillStyle = 'rgba(160,230,255,.7)'; x.font = `500 21px ${SANS}`;
-    x.fillText(`Basado en ${NODES[path[path.length - 1]].n.toLocaleString('es-ES')} horas de entrenamiento con condiciones parecidas · descubiertos ${discovered.size}/${nLeaves}`, 330, H - 56);
+    x.fillText(TB.holoBasis(NODES[path[path.length - 1]].n, discovered.size, nLeaves), 330, H - 56);
     t.needsUpdate = true;
   }
   return { canvas: c, texture: t, draw };
@@ -270,7 +273,7 @@ export function makeLed() {
     x.fillStyle = alert ? 'rgba(255,60,60,.07)' : 'rgba(255,255,255,.04)';
     for (let i = 0; i < 1024; i += 8) for (let j = 0; j < 220; j += 8) x.fillRect(i, j, 5, 5);
     x.fillStyle = alert ? '#ff5a4d' : '#8aa0b5'; x.font = `700 30px ${SANS}`;
-    x.fillText(alert ? '⚠ ALERTA · EPISODIO DE CONTAMINACIÓN' : 'PM2.5 ESTIMADO · PEKÍN', 40, 56);
+    x.fillText(alert ? TB.ledAlert : TB.ledNormal, 40, 56);
     x.fillStyle = bd.color; x.shadowColor = bd.color; x.shadowBlur = 30;
     x.font = `800 128px ${SANS}`; x.fillText(fmt(pm), 40, 186);
     const w = x.measureText(fmt(pm)).width;
@@ -399,13 +402,14 @@ export function makeWhiteboard() {
   x.fillStyle = '#f7f9fa'; x.fillRect(0, 0, W, H);
   x.fillStyle = 'rgba(120,140,160,.08)'; x.fillRect(30, 30, W - 60, H - 60);
   x.fillStyle = '#1f5fa8'; x.font = `700 52px ${HAND}`;
-  x.fillText(`Árbol de decisión · profundidad ${M.max_depth}`, 40, 76);
+  const WB = TB.whiteboard;
+  x.fillText(WB.title(M.max_depth), 40, 76);
   x.fillStyle = '#2b2723'; x.font = `600 38px ${HAND}`;
-  x.fillText(`entradas: hora, TEMP, Iws  →  PM2.5`, 40, 130);
+  x.fillText(WB.inputs, 40, 130);
   x.fillStyle = '#c0392b';
-  x.fillText(`MAE test ≈ ${fmt(M.metrics.mae)} µg/m³   ·   R² ${fmt(M.metrics.r2, 2)}`, 40, 184);
+  x.fillText(WB.metrics(M.metrics.mae, M.metrics.r2), 40, 184);
   x.fillStyle = '#2b2723';
-  x.fillText(`${M.n_leaves} hojas = ${M.n_leaves} microclimas`, 40, 238);
+  x.fillText(WB.leaves(M.n_leaves), 40, 238);
   // boceto de árbol
   x.strokeStyle = '#2b8a8a'; x.lineWidth = 4; x.fillStyle = '#2b8a8a';
   const node = (px, py) => { x.beginPath(); x.arc(px, py, 12, 0, 7); x.fill(); };
@@ -415,7 +419,7 @@ export function makeWhiteboard() {
   });
   lv.flat().forEach(([px, py]) => node(px, py));
   x.fillStyle = '#2b2723'; x.font = `600 32px ${HAND}`;
-  x.fillText('¿Iws ≤ …?', 800, 60);
+  x.fillText(WB.root(M.features[NODES[0].f], NODES[0].t), 800, 60); // la primera pregunta real del árbol
   // importancias como barras a mano
   const imp = M.importances;
   x.font = `600 34px ${HAND}`;
@@ -425,7 +429,7 @@ export function makeWhiteboard() {
     x.fillStyle = col; x.fillRect(150, yy + 4, v * 520, 26);
     x.fillStyle = '#2b2723'; x.fillText(`${fmt(v * 100)} %`, 160 + v * 520, yy + 28);
   });
-  x.fillStyle = '#6d665c'; x.font = `600 28px ${HAND}`; x.fillText('importancia de cada variable', 600, 440);
+  x.fillStyle = '#6d665c'; x.font = `600 28px ${HAND}`; x.fillText(WB.importance, 600, 440);
   t.needsUpdate = true;
   return t;
 }

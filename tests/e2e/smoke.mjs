@@ -131,6 +131,17 @@ try {
     await page.close();
   });
 
+  await test('datos de otra versión del esquema: aviso claro', async () => {
+    const page = await openPage(chrome.browser, {
+      intercept: (u) => (u.includes('/data/model.js') ? { body: 'window.AG_DATA = { "meta": { "schema_version": 99 } };' } : null),
+    });
+    await page.goto(base);
+    await page.waitFor('!document.getElementById("fatal").hidden', { what: 'aviso de datos incompatibles' });
+    const detail = await page.evaluate('document.querySelector("#fatal code").textContent');
+    assert(/versión de esquema 99/.test(detail), `detalle inesperado: ${detail}`);
+    await page.close();
+  });
+
   await test('móvil vertical: periódico y modo guiado', async () => {
     const page = await openPage(chrome.browser, { mobile: { width: 390, height: 844 } });
     await page.goto(`${base}?debug`);

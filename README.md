@@ -166,6 +166,10 @@ air-guardian/
     ├── js/main.js           # punto de entrada: periódico y carga diferida del laboratorio
     ├── js/app.js            # laboratorio: modos inmersivo y guiado, controles, HUD, misiones
     ├── js/util.js · touch.js # utilidades compartidas y detección táctil
+    ├── js/contract.js       # versión del esquema de datos y validación al arrancar
+    ├── js/features.js       # registro de variables (rango, escala, marcas, icono)
+    ├── js/config.js         # constantes de producto (umbrales, escenarios, crisis)
+    ├── js/i18n/             # textos de la interfaz (es.js); base para traducir
     └── vendor/three/        # three.js r186 (MIT); la web carga build/three.min.js
 ```
 
@@ -233,6 +237,7 @@ La hora mueve el sol, la noche y las luces de la ciudad. El viento mueve la deri
 - **Sin terceros.** Three.js y las fuentes se sirven desde el propio sitio (antes, Google Fonts recibía la IP de cada visitante). Una política de seguridad de contenidos (CSP) solo permite recursos propios.
 - **Integridad.** El CSV descargado se comprueba con su huella SHA-256 y three.js con `web/vendor/three/SHA256SUMS` (coincide con el paquete oficial de npm).
 - **Fallos controlados.** Sin WebGL, el periódico sigue funcionando y el laboratorio explica por qué no se puede abrir. Si falta un archivo o hay un error al arrancar, aparece un aviso con la opción de recargar. Si el navegador reinicia la tarjeta gráfica, la escena se pausa y se recupera.
+- **Contrato de datos versionado.** `model.json` declara la versión de su esquema y la huella del CSV de origen. La web lo valida al arrancar y, si no es compatible, lo dice claramente en lugar de mostrar una escena rota.
 - **Depuración bajo demanda.** Las herramientas de prueba (`window.__ag`) solo existen al abrir la web con `?debug`.
 
 ## Herramientas de IA usadas

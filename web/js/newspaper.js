@@ -1,12 +1,12 @@
 // Portada tipo periódico: todos los números salen de los datos del modelo (data/model.js, generado)
 import { DATA, BANDS } from './model.js';
-import { $, fmt, esc } from './util.js';
+import { $, fmt, esc, LOCALE } from './util.js';
+import { T } from './i18n/index.js';
 
 const P = DATA.patterns, H = P.headlines, M = DATA.model.metrics;
 const INK = '#171512', AMBER = '#c4631b', SKY = '#2f78b7';
-const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-const MONTHS_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-const DIRS = { cv: 'Calma / variable', SE: 'Sureste', NE: 'Noreste', NW: 'Noroeste' };
+const TX = T.paper;
+const MONTHS = TX.months, MONTHS_L = TX.monthsLong, DIRS = TX.dirs;
 
 function svg(w, h, body) {
   return `<svg viewBox="0 0 ${w} ${h}" role="img" preserveAspectRatio="xMidYMid meet">${body}</svg>`;
@@ -74,64 +74,66 @@ const bandColor = (v) => BANDS.find((b) => v <= b.max).color;
 
 export function renderNewspaper() {
   const today = new Date();
-  $('paperDate').textContent = today.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  $('paperRows').textContent = `${fmt(DATA.source.rows_clean)} horas válidas`;
+  $('paperDate').textContent = today.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  $('paperRows').textContent = TX.rows(DATA.source.rows_clean);
+  $('paperKicker').textContent = TX.kicker(DATA.source.rows_clean);
 
   // --- titular principal: el viento
-  $('leadTitle').textContent = `El viento barre Pekín: sin él, el PM2.5 casi se triplica`;
-  $('leadDek').textContent = `Con el viento acumulado en calma (Iws < 5) la concentración media es de ${fmt(H.calm_mean)} µg/m³; cuando supera 50, baja a ${fmt(H.windy_mean)}. Es ${fmt(H.calm_vs_windy_ratio, 1)} veces menos.`;
-  $('leadBody').textContent = `Iws suma la velocidad del viento hora a hora mientras sopla en la misma dirección. Cuanto más tiempo lleva soplando, más partículas se ha llevado. Es, con diferencia, la variable que más pesa en nuestro modelo: ${Math.round(DATA.model.importances.Iws * 100)} % de la importancia, frente al ${Math.round(DATA.model.importances.TEMP * 100)} % de la temperatura y el ${Math.round(DATA.model.importances.hour * 100)} % de la hora.`;
+  const imp = DATA.model.importances, pct = (v) => Math.round(v * 100);
+  $('leadTitle').textContent = TX.leadTitle;
+  $('leadDek').textContent = TX.leadDek(H.calm_mean, H.windy_mean, H.calm_vs_windy_ratio);
+  $('leadBody').textContent = TX.leadBody(pct(imp.Iws), pct(imp.TEMP), pct(imp.hour));
   const iwsRows = P.by_iws.map((r) => ({ label: `Iws ${r.key}`, v: r.mean }));
   $('chIws').innerHTML = hbars(iwsRows, { w: 560, rowH: 34, labelW: 110, colorFn: (r) => bandColor(r.v) });
 
   // --- hora
   const hv = P.by_hour.map((r) => r.mean);
-  $('hourTitle').textContent = 'La ciudad respira peor de noche';
-  $('hourBody').textContent = `El pico medio llega a la ${H.peak_hour} h (${fmt(H.peak_hour_mean)} µg/m³) y el valle a las ${H.low_hour} h (${fmt(H.low_hour_mean)}). Por la tarde la capa de aire es más alta y dispersa mejor; de noche se aplasta sobre la ciudad. El patrón se repite en las cuatro estaciones, con el invierno muy por encima.`;
+  $('hourTitle').textContent = TX.hourTitle;
+  $('hourBody').textContent = TX.hourBody(H.peak_hour, H.peak_hour_mean, H.low_hour, H.low_hour_mean);
   $('chHour').innerHTML = hourLine(hv, {});
   const seasonCol = { Invierno: SKY, Primavera: '#4c9a5b', Verano: AMBER, Otoño: '#8a5a2b' };
   $('chSeasons').innerHTML = ['Invierno', 'Primavera', 'Verano', 'Otoño']
     .map((s) => {
       const v = P.hour_season[s];
       const avg = v.reduce((a, b) => a + b, 0) / v.length;
-      return `<div><span>${s} <b>${fmt(avg)}</b></span>${hourLine(v, { w: 120, h: 48, small: true, annotate: false, color: seasonCol[s] })}</div>`;
+      return `<div><span>${esc(TX.seasons[s] ?? s)} <b>${fmt(avg)}</b></span>${hourLine(v, { w: 120, h: 48, small: true, annotate: false, color: seasonCol[s] })}</div>`;
     })
     .join('');
 
   // --- mes
   const mRows = P.by_month.map((r) => ({ label: MONTHS[r.key - 1], v: r.mean }));
   const topM = [...P.by_month].sort((a, b) => b.mean - a.mean).slice(0, 2).map((r) => MONTHS_L[r.key - 1]);
-  $('monthTitle').textContent = `${cap(topM[0])} y ${topM[1]}, los meses más turbios`;
-  $('monthBody').textContent = `Los meses de calefacción y de estancamiento otoñal destacan. ${cap(MONTHS_L[H.best_month - 1])} es el más limpio (${fmt(H.best_month_mean)} µg/m³) frente a los ${fmt(H.worst_month_mean)} de ${MONTHS_L[H.worst_month - 1]}.`;
+  $('monthTitle').textContent = TX.monthTitle(cap(topM[0]), topM[1]);
+  $('monthBody').textContent = TX.monthBody(cap(MONTHS_L[H.best_month - 1]), H.best_month_mean, H.worst_month_mean, MONTHS_L[H.worst_month - 1]);
   const top2 = [...mRows].sort((a, b) => b.v - a.v).slice(0, 2).map((r) => r.label);
   $('chMonth').innerHTML = vbars(mRows, { colorFn: (r) => (top2.includes(r.label) ? AMBER : '#3c3833'), hi: (r) => top2.includes(r.label) || r.label === MONTHS[H.best_month - 1] });
 
-  $('dirTitle').textContent = 'Si el viento no decide, el aire se queda';
+  $('dirTitle').textContent = TX.dirTitle;
   const dRows = [...P.by_dir].sort((a, b) => b.mean - a.mean).map((r) => ({ label: DIRS[r.key] || r.key, v: r.mean }));
-  $('chDir').innerHTML = hbars(dRows, { w: 360, rowH: 28, labelW: 120, colorFn: (r, i) => (i === 0 ? AMBER : r.label === 'Noroeste' ? SKY : '#3c3833') });
+  $('chDir').innerHTML = hbars(dRows, { w: 360, rowH: 28, labelW: 120, colorFn: (r, i) => (i === 0 ? AMBER : r.label === DIRS.NW ? SKY : '#3c3833') });
 
   // --- temperatura
   const tRows = P.by_temp.filter((r) => r.n > 200).map((r) => ({ label: r.key.split('…')[0], v: r.mean }));
   const tMax = P.by_temp.filter((r) => r.n > 200).reduce((a, b) => (b.mean > a.mean ? b : a));
-  $('tempTitle').textContent = 'La temperatura, sola, engaña';
-  $('tempBody').textContent = `Su correlación con el PM2.5 es casi nula (ρ = ${fmt(P.spearman.TEMP, 2)}), pero el patrón no es plano: el máximo aparece entre ${tMax.key} °C (${fmt(tMax.mean)} µg/m³), con las inversiones térmicas de invierno, y el aire mejora por encima de 30 °C. Combinada con el viento, el árbol sí la aprovecha.`;
+  $('tempTitle').textContent = TX.tempTitle;
+  $('tempBody').textContent = TX.tempBody(P.spearman.TEMP, tMax.key, tMax.mean);
   $('chTemp').innerHTML = vbars(tRows, { colorFn: (r) => (Number(r.label) < 5 ? SKY : Number(r.label) >= 30 ? AMBER : '#3c3833'), hi: (r) => r.v === tMax.mean });
   $('recordVal').textContent = `${fmt(H.max_value)} µg/m³`;
   const [d, hr] = H.max_date.split(' ');
   const [y, mo, dd] = d.split('-').map(Number);
-  $('recordDate').textContent = `${dd} de ${MONTHS_L[mo - 1]} de ${y}, ${hr} h. El ${fmt(H.pct_over_150, 1)} % de las horas superó 150 µg/m³.`;
+  $('recordDate').textContent = TX.recordDate(dd, MONTHS_L[mo - 1], y, hr, H.pct_over_150);
 
   // --- método
-  const gain = ((1 - M.mae / M.mae_baseline_mean) * 100).toFixed(1);
+  const gain = (1 - M.mae / M.mae_baseline_mean) * 100;
   const sp = DATA.model.split;
-  $('methodBody').textContent = `Árbol de decisión de 5 niveles (${DATA.model.n_leaves} hojas) con solo tres variables: hora, temperatura y viento acumulado. Entrenado con el 80 % más antiguo de los datos y evaluado en el 20 % final (${fmtDate(sp.test_from)} a ${fmtDate(sp.test_to)}). Mejora un ${gain.replace('.', ',')} % a predecir siempre la media, pero el error sigue siendo alto: capta tendencias, no episodios extremos.`;
+  $('methodBody').textContent = TX.methodBody(DATA.model.max_depth, DATA.model.n_leaves, fmtDate(sp.test_from), fmtDate(sp.test_to), gain);
   $('maeRow').innerHTML = `${[
-    ['MAE del árbol', M.mae, true],
-    ['Siempre la media', M.mae_baseline_mean],
-    ['Media por hora', M.mae_baseline_hour],
+    [TX.mae.tree, M.mae, true],
+    [TX.mae.mean, M.mae_baseline_mean],
+    [TX.mae.hour, M.mae_baseline_hour],
   ]
-    .map(([l, v, hl]) => `<div class="${hl ? 'hl' : ''}"><b>${fmt(v, 1)}</b><span>${l}</span></div>`)
-    .join('')}<p>µg/m³ de error absoluto medio en el periodo de prueba · R² = ${fmt(M.r2, 2)}</p>`;
+    .map(([l, v, hl]) => `<div class="${hl ? 'hl' : ''}"><b>${fmt(v, 1)}</b><span>${esc(l)}</span></div>`)
+    .join('')}<p>${esc(TX.maeNote(M.r2))}</p>`;
 
   // --- distribución
   const hRows = P.hist.map((r) => ({ label: r.hi >= 1000 ? `> ${r.lo}` : `${r.lo}–${r.hi}`, v: r.pct }));
@@ -141,6 +143,6 @@ export function renderNewspaper() {
 
 function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 function fmtDate(s) {
-  const [y, m, d] = s.split('-').map(Number);
-  return `${d} de ${MONTHS_L[m - 1]} de ${y}`;
+  const [year, m, day] = s.split('-').map(Number);
+  return TX.date({ day, month: MONTHS_L[m - 1], year });
 }

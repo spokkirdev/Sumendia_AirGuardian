@@ -118,17 +118,20 @@ El coste es que hay que **mantener dos implementaciones** sincronizadas (el entr
 ### 2.3 Árbol de dependencias entre módulos JS
 
 ```
-main.js ──► newspaper.js ──► model.js (lee window.AG_DATA), util.js
+main.js ──► newspaper.js ──► model.js (lee y valida window.AG_DATA), util.js, i18n
         ──► touch.js
         ──► import('./app.js')   (dinámico, solo con WebGL)
 
+model.js ──► contract.js (validate), config.js, i18n/index.js
+features.js ──► model.js, config.js           (registro de variables)
+
 app.js  ──► quality.js ──► three
-        ──► model.js, util.js, touch.js
+        ──► model.js, features.js, config.js, i18n, util.js, touch.js
         ──► city.js ──► quality.js, three
         ──► lab.js  ──► boards.js ──► model.js, three
                     ──► quality.js
         ──► fx.js   ──► three/addons (Pass)
-        ──► crisis.js ──► model.js, quality.js, three
+        ──► crisis.js ──► model.js, features.js, config.js, i18n, quality.js, three
         ──► three/addons (EffectComposer, RenderPass, UnrealBloomPass, OutputPass)
 ```
 
@@ -256,6 +259,7 @@ Se calculan agregados que luego pintan el periódico y la corchera:
 
 ```jsonc
 {
+  "meta":     { "schema_version": 1, "generator": "analysis/analyze.py", "csv_sha256": "34da…", "libraries": {"scikit-learn": "1.9.1", ...} },
   "source":   { "dataset": "...", "rows_raw": 43824, "rows_clean": 41757, "from": "2010-01-02", ... },
   "ranges":   { "hour": {...}, "TEMP": {"min":-19,"max":42,"p1":-11,"p5":-7,"p50":14,"p95":30,"p99":34}, "Iws": {...} },
   "patterns": { "by_hour": [...], "by_temp": [...], "by_iws": [...], "by_month": [...], "hist": [...], "headlines": {...}, ... },
@@ -268,6 +272,8 @@ Se calculan agregados que luego pintan el periódico y la corchera:
   }
 }
 ```
+
+`meta` identifica el contrato: la **versión del esquema** (la web rechaza otra), la huella del CSV con el que se entrenó y las versiones de las bibliotecas. No lleva fecha a propósito: con los mismos datos, regenerar produce exactamente los mismos bytes.
 
 Se escribe **dos veces**: `model.json` (JSON puro, legible) y `model.js` (`window.AG_DATA = {…};`). La web carga `model.js` con un `<script>` clásico. Motivo: así los datos están disponibles **de forma síncrona** antes de que se ejecute ningún módulo, sin `fetch` ni `await`. Ambos archivos son **generados**: nunca se editan a mano; se regeneran con `uv run analysis/analyze.py`.
 
@@ -288,8 +294,7 @@ Cada nodo del árbol se serializa así:
 La inferencia en JS (`web/js/model.js`):
 
 ```js
-export function predictPath(hour, temp, iws) {
-  const x = [hour, temp, iws];
+export function predictVector(x) {          // x en el orden de DATA.model.features
   const path = [0];
   let i = 0;
   while (NODES[i].f !== -1) {
@@ -302,7 +307,29 @@ export function predictPath(hour, temp, iws) {
 
 **La regla `x <= umbral → izquierda` es exactamente la de scikit-learn**, así que la estimación web coincide con la de Python. Se devuelve también el **camino** (`path`), que el holo-árbol usa para iluminar las ramas recorridas, y la **hoja**, que alimenta el contador de microclimas.
 
-**Si algún día cambian las variables o el formato de los nodos, hay que tocar los dos lados** (`tree_to_json` en Python y `predictPath` en JS).
+`predictPath(hora, temp, viento)` y `predict(...)` son atajos posicionales; el resto de la web usa `predictState(S)` de `features.js`, que ordena los valores según `DATA.model.features` (el orden lo pone el modelo, no el código).
+
+**Si algún día cambian las variables o el formato de los nodos, hay que tocar los dos lados** (`tree_to_json` en Python y `predictVector` en JS) y subir la versión del esquema.
+
+### 5.1 Versión del esquema y validación al arrancar
+
+`analyze.py` declara `SCHEMA_VERSION` y `web/js/contract.js` declara la misma `SCHEMA_VERSION` y las variables que la web sabe representar (`SUPPORTED_FEATURES`). Al cargar, `model.js` llama a `validate(DATA)`, que comprueba la versión, las claves de primer nivel, las variables, la forma de cada nodo (hijos dentro del array y siempre posteriores al padre, así que no puede haber ciclos), los rangos y el MAE. Si algo falla, lanza un error con `agKind = 'data'` y `boot.js` muestra el aviso «datos incompatibles» con la lista de problemas, en vez de una escena rota a medias.
+
+Hay dos redes de seguridad que vigilan que los dos lados no se separen: una prueba de pytest lee `contract.js` y exige que su versión y sus variables coincidan con las de `analyze.py`, y una prueba E2E sirve un `model.js` con `schema_version: 99` y espera el aviso.
+
+**Cuándo subir la versión:** cuando cambie algo que lee el frontend (renombrar o quitar claves, cambiar el formato de los nodos, cambiar las variables). Añadir claves nuevas que la web no usa no lo exige.
+
+### 5.2 Registro de variables, configuración y textos
+
+Tres módulos sacan del código lo que antes estaba repetido en varios sitios:
+
+| Módulo | Qué contiene | Quién lo usa |
+|---|---|---|
+| `features.js` | Una entrada por variable (`hour`, `temp`, `iws`): columna del modelo, límites, escala del deslizador (`toS`/`fromS`), marcas, franja habitual, icono, paso de la rueda. Además `KEYS` (orden del modelo), `clampFeature`, `outOfRange`, `importance` y `predictState` | Tarjeta de ajuste, `setParams`, HUD, rueda, crisis |
+| `config.js` | Constantes de producto: estado inicial, rango de Iws en la interfaz, curva del smog (`SMOG`), escala del medidor del HUD, umbrales de las misiones, escenarios rápidos y parámetros de la crisis | `model.js`, `app.js`, `crisis.js` |
+| `i18n/es.js` (vía `i18n/index.js`, que exporta `T`) | **Todos los textos** de la interfaz generada por JS: etiquetas, tarjetas, misiones, avisos, HUD, crisis, pizarras y periódico. Las frases con cifras son funciones que reciben los valores y los formatean, así que las cifras siguen saliendo de `DATA` | Todos los módulos de interfaz |
+
+Así, **añadir una variable** (por ejemplo, la humedad) es: añadirla a `FEATURES` en `analyze.py` y a `SUPPORTED_FEATURES` en `contract.js` (subiendo `SCHEMA_VERSION` en los dos), registrarla en `features.js`, poner sus textos en `i18n/es.js` y, si tiene objeto 3D, crearlo en `lab.js`. **Traducir** la web es copiar `i18n/es.js` a otro idioma y registrarlo en `i18n/index.js` (el HTML estático de `index.html` también tiene textos: quedan pendientes de pasar a `i18n`).
 
 Otras utilidades de `model.js`:
 
@@ -452,7 +479,7 @@ Tamaño aproximado: `main.js` 950 líneas, `crisis.js` 740, `lab.js` 680, `city.
 
 ### 8.1 `model.js` — el modelo en el navegador
 
-Visto en la sección 5. Es el único módulo que lee `window.AG_DATA` directamente; el resto importa `DATA` desde aquí.
+Visto en la sección 5. Es el único módulo que lee `window.AG_DATA` directamente, y lo valida contra el contrato antes de exportarlo; el resto importa `DATA` desde aquí. Los nombres de las bandas vienen de `i18n` y la curva del smog y el rango de Iws, de `config.js`.
 
 ### 8.2 `newspaper.js` — la portada
 
@@ -855,7 +882,8 @@ Ratón, dedo y lápiz generan los mismos eventos (`pointerdown/move/up`) con un 
 
 ### 14.2 Convenciones del proyecto
 
-- **Todo número visible sale de `DATA`.** Si el modelo cambia, la web se actualiza sola. (Excepción heredada: el texto "Análisis de 41.757 horas" del HTML.)
+- **Todo número visible sale de `DATA`.** Si el modelo cambia, la web se actualiza sola (también el antetítulo del periódico y la primera pregunta del árbol en la pizarra).
+- **Textos en `i18n/es.js`, constantes en `config.js`, variables en `features.js`.** Nada de frases ni umbrales sueltos en los módulos de interfaz.
 - **La visualización siempre depende de la estimación**, nunca es decorativa (requisito del reto).
 - Archivos de `web/data/` = generados; no se editan.
 - Sin bundler ni npm en la web.
@@ -912,11 +940,12 @@ uv run tools/check.py --e2e    # además, el recorrido completo en Chrome sin in
 | Análisis | **pytest** `tests/python/test_analysis.py` | Limpieza (41.757 filas), patrones, split 80/20, que el árbol mejora las tres referencias, semilla fija y que **regenerar los datos da los mismos bytes** que los publicados |
 | Contrato | `tests/python/test_contract.py` | Estructura de `model.json` (sin ciclos ni nodos huérfanos), `model.js` = envoltorio exacto de `model.json` y **paridad**: el recorrido del JSON y el `web/js/model.js` real (ejecutado con Node) coinciden con `sklearn.predict` en ~62.000 casos |
 | Seguridad | `tests/python/test_security.py` | Huellas de three.js, hash de la CSP, CSP restrictiva, ningún recurso de terceros, sin manejadores en línea, y el servidor local (cabeceras, sin listados, sin salir de `web/`) |
-| JS unitario | **node --test** `tests/js/` | `model.js` (camino, umbral `<=`, bandas, `smogLevel`, escala log invertible, reglas) y `util.js` (`esc`, `fmt`) |
+| JS unitario | **node --test** `tests/js/` | `model.js` (camino, umbral `<=`, bandas, `smogLevel`, escala log invertible, reglas), `util.js` (`esc`, `fmt`) y `contract.test.mjs` (`validate` acepta los datos publicados y rechaza versiones, variables y nodos incorrectos; `features.js`: orden, límites, rueda y escalas invertibles) |
+| Versión del contrato | `tests/python/test_contract.py` | `meta` correcto y **misma `SCHEMA_VERSION` y variables** en `analyze.py` y `contract.js` |
 | Lint JS | **Biome** 2.6.10 vía `npx` (sin `package.json`) | Variables sin declarar o sin usar, imports muertos, asignaciones en expresiones… |
 | E2E | `tests/e2e/smoke.mjs` | Ver abajo |
 
-**E2E con Chrome sin interfaz.** `tests/e2e/cdp.mjs` es un cliente propio de **CDP** (Chrome DevTools Protocol, un WebSocket con comandos JSON) sin dependencias. `smoke.mjs` arranca `serve.py` en un puerto aleatorio y Chrome *headless*, abre la web con `?debug`, ejecuta código con `Runtime.evaluate` (usando `__ag` y clics por DOM) y recoge excepciones, errores de consola, violaciones de CSP y todas las peticiones de red. Escenarios: recorrido completo (periódico → 8 paradas guiadas → HUD → inmersivo → crisis hasta el informe), pérdida y recuperación del contexto WebGL, `__ag` ausente sin `?debug`, datos que no cargan (interceptados con `Fetch.failRequest`), móvil vertical emulado y equipo sin WebGL (`--disable-3d-apis`). Falla si hay cualquier error o una sola petición a otro dominio. `AG_SHOTS=1` guarda capturas en `tests/e2e/out/`.
+**E2E con Chrome sin interfaz.** `tests/e2e/cdp.mjs` es un cliente propio de **CDP** (Chrome DevTools Protocol, un WebSocket con comandos JSON) sin dependencias. `smoke.mjs` arranca `serve.py` en un puerto aleatorio y Chrome *headless*, abre la web con `?debug`, ejecuta código con `Runtime.evaluate` (usando `__ag` y clics por DOM) y recoge excepciones, errores de consola, violaciones de CSP y todas las peticiones de red. Escenarios: recorrido completo (periódico → 8 paradas guiadas → HUD → inmersivo → crisis hasta el informe), pérdida y recuperación del contexto WebGL, `__ag` ausente sin `?debug`, datos que no cargan (interceptados con `Fetch.failRequest`), datos de otra versión del esquema (servidos con `Fetch.fulfillRequest`), móvil vertical emulado y equipo sin WebGL (`--disable-3d-apis`). Falla si hay cualquier error o una sola petición a otro dominio. `AG_SHOTS=1` guarda capturas en `tests/e2e/out/`.
 
 **Integración continua** (`.github/workflows/ci.yml`): en cada push y pull request, tres trabajos (Python, JS y E2E, este con las capturas como artefacto). En `main`, si todo pasa y la variable `PAGES_FROM_ACTIONS` vale `true`, publica `web/` en GitHub Pages con `actions/deploy-pages`.
 
@@ -977,7 +1006,7 @@ git subtree push --prefix web origin gh-pages
 - Cambiar a mano a/desde calidad «Baja» no cambia los materiales hasta recargar.
 - Iconos PNG del manifiesto por si algún navegador no acepta SVG.
 - `IWS_MAX = 400` recorta el máximo real (565).
-- El texto "Análisis de 41.757 horas" del HTML está escrito a mano.
+- Los textos estáticos de `index.html` (HUD, menús, ayudas) aún no están en `i18n`.
 - `app.js` concentra muchas responsabilidades (~950 líneas); candidatos a extraer: controles, modo guiado, misiones/HUD.
 - README: completar "Reparto del trabajo" y "otras herramientas de IA".
 

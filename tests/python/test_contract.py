@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -104,3 +105,19 @@ def test_paridad_model_js_vs_sklearn(root, tmp_path, sklearn_model, cases):
     js = np.array(json.loads(out.stdout))
     ref = sklearn_model.predict(pd.DataFrame(sample, columns=analyze.FEATURES))
     assert np.abs(ref - js).max() <= 0.005 + 1e-9
+
+
+def test_meta_del_contrato(data, root):
+    meta = data["meta"]
+    assert meta["schema_version"] == analyze.SCHEMA_VERSION
+    assert meta["csv_sha256"] == analyze.CSV_SHA256
+    assert {"scikit-learn", "pandas", "numpy"} <= set(meta["libraries"])
+
+
+def test_python_y_js_comparten_version_y_variables(root):
+    """web/js/contract.js y analyze.py deben declarar la misma versión de esquema y las mismas variables."""
+    js = (root / "web" / "js" / "contract.js").read_text(encoding="utf-8")
+    version = re.search(r"export const SCHEMA_VERSION = (\d+);", js)
+    features = re.search(r"export const SUPPORTED_FEATURES = (\[[^\]]*\]);", js)
+    assert version and int(version.group(1)) == analyze.SCHEMA_VERSION
+    assert features and json.loads(features.group(1).replace("'", '"')) == analyze.FEATURES

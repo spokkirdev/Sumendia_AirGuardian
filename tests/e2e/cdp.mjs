@@ -124,8 +124,16 @@ export async function openPage(browser, { mobile = null, intercept = null } = {}
     if (msg.method === 'Log.entryAdded' && (p.entry.level === 'error' || p.entry.source === 'security')) problems.push(`log(${p.entry.source}): ${p.entry.text} ${p.entry.url || ''}`);
     if (msg.method === 'Network.requestWillBeSent') requests.push(p.request.url);
     if (msg.method === 'Fetch.requestPaused') {
-      const fail = intercept?.(p.request.url);
-      send(fail ? 'Fetch.failRequest' : 'Fetch.continueRequest', fail ? { requestId: p.requestId, errorReason: 'Failed' } : { requestId: p.requestId });
+      // intercept(url) → true (falla la petición), { body, type } (responde con ese contenido) o nada
+      const r = intercept?.(p.request.url);
+      if (r === true) send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Failed' });
+      else if (r?.body !== undefined) {
+        send('Fetch.fulfillRequest', {
+          requestId: p.requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: r.type || 'text/javascript' }],
+          body: Buffer.from(r.body).toString('base64'),
+        });
+      } else send('Fetch.continueRequest', { requestId: p.requestId });
     }
   });
   await send('Runtime.enable');

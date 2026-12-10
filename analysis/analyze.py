@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import sklearn
 from sklearn.dummy import DummyRegressor
 from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.tree import DecisionTreeRegressor, export_text
@@ -40,6 +41,10 @@ MIRROR = "https://raw.githubusercontent.com/jbrownlee/Datasets/master/pollution.
 # Huella SHA-256 del contenido del CSV, normalizado (fin de línea LF y sin saltos finales): así coincide
 # la copia de UCI (CRLF y salto final), la del espejo (CRLF) y la del repositorio (LF).
 CSV_SHA256 = "34da912a99e1f6327ce28cddcec8deb28a80295e8d3065057dc51387f8fe2670"
+
+# Versión del contrato de datos con la web: subirla cuando cambie algo que lee el frontend (claves,
+# formato de los nodos, variables) y, a la vez, SCHEMA_VERSION en web/js/contract.js.
+SCHEMA_VERSION = 1
 
 FEATURES = ["hour", "TEMP", "Iws"]
 TARGET = "pm2.5"
@@ -316,6 +321,17 @@ def main() -> int:
     mdl = train(df)
 
     out = {
+        "meta": {
+            "schema_version": SCHEMA_VERSION,
+            "generator": "analysis/analyze.py",
+            # sin fecha de generación a propósito: regenerar con los mismos datos da los mismos bytes
+            "csv_sha256": fingerprint(CSV_PATH.read_bytes()),
+            "libraries": {
+                "scikit-learn": sklearn.__version__,
+                "pandas": pd.__version__,
+                "numpy": np.__version__,
+            },
+        },
         "source": {
             "dataset": "Beijing PM2.5 Data · UCI Machine Learning Repository",
             "author": "Song Chen",
