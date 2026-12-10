@@ -2,6 +2,9 @@
 // Todo número que sale del análisis vive en los datos del modelo (DATA); aquí solo hay elecciones
 // de producto, agrupadas para poder ajustarlas sin buscar por el código.
 
+/** Datos del modelo en JSON: alternativa si data/model.js no ha cargado (o una API propia, misma forma). */
+export const DATA_URL = 'data/model.json';
+
 /** Escenario inicial al entrar al laboratorio. */
 export const INITIAL = { hour: 15, temp: 14, iws: 5.4 };
 

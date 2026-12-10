@@ -1,14 +1,17 @@
 // Modelo exportado desde analysis/analyze.py (DecisionTreeRegressor, max_depth=5)
 import { validate } from './contract.js';
-import { SMOG, IWS_RANGE } from './config.js';
+import { loadData } from './data-source.js';
+import { SMOG, IWS_RANGE, DATA_URL } from './config.js';
 import { T } from './i18n/index.js';
 
-const dataError = (msg) => Object.assign(new Error(msg), { agKind: 'data' }); // boot.js muestra el aviso adecuado
-if (!globalThis.AG_DATA) throw dataError('Faltan los datos del modelo (window.AG_DATA): ejecuta «uv run analysis/analyze.py».');
-const problems = validate(globalThis.AG_DATA);
-if (problems.length) throw dataError(`Datos del modelo incompatibles: ${problems.join('; ')}`);
+// Los datos llegan por la fuente de datos (window.AG_DATA o, si falta, el JSON) y se validan contra
+// el contrato antes de que ningún módulo los use. La espera de nivel superior hace que los módulos
+// que importan DATA esperen a tenerlos; un error aquí lo convierte boot.js en el aviso de datos.
+const { data } = await loadData({ url: DATA_URL });
+const problems = validate(data);
+if (problems.length) throw Object.assign(new Error(`Datos del modelo incompatibles: ${problems.join('; ')}`), { agKind: 'data' });
 
-export const DATA = globalThis.AG_DATA;
+export const DATA = data;
 const NODES = DATA.model.nodes;
 const FEAT = DATA.model.features; // ["hour","TEMP","Iws"]
 
