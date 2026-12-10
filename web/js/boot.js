@@ -88,7 +88,10 @@
     if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
       var src = t.src || t.href || '';
       record('load', src);
-      if (!state.ready) fatal(/model\.js|\.json/.test(src) ? 'data' : 'load', src);
+      // data/model.js tiene alternativa (data-source.js pide data/model.json): si también falla,
+      // model.js lanza un error de datos y se avisa entonces.
+      if (/data\/model\.js/.test(src)) return;
+      if (!state.ready) fatal('load', src);
       return;
     }
     var msg = record('error', e.error || e.message);

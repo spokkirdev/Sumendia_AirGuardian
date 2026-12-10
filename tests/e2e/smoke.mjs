@@ -33,9 +33,12 @@ const noProblems = (page, allow = []) => {
   assert(bad.length === 0, `Errores en la página:\n${bad.join('\n')}`);
 };
 
-const server = await startServer({ dir: process.env.AG_DIR });
+// carpeta servida: web/ (por defecto) o la versión compilada (AG_DIR=dist o --dir dist)
+const argDir = process.argv.indexOf('--dir');
+const DIR = process.env.AG_DIR || (argDir > 0 ? process.argv[argDir + 1] : undefined);
+const server = await startServer({ dir: DIR });
 const base = server.url;
-console.log(`Servidor: ${base}${process.env.AG_DIR ? ` (${process.env.AG_DIR})` : ''}`);
+console.log(`Servidor: ${base}${DIR ? ` (${DIR})` : ''}`);
 
 let chrome;
 try {
@@ -94,6 +97,54 @@ try {
     // privacidad: todo se sirve desde el propio sitio
     const external = page.requests.filter((u) => !u.startsWith(base) && !u.startsWith('data:') && !u.startsWith('blob:'));
     assert(external.length === 0, `peticiones a terceros:\n${external.join('\n')}`);
+    if (DIR) {
+      // versión compilada: todo recurso propio debe pedirse con su huella (?v=), o un módulo podría
+      // cargarse dos veces (con y sin huella) y la caché mezclaría versiones
+      const own = page.requests.filter((u) => u.startsWith(base) && /\.(js|css|woff2)(\?|$)/.test(u));
+      const bare = own.filter((u) => !/\?v=[0-9a-f]{10}$/.test(u));
+      assert(own.length > 20 && bare.length === 0, `recursos sin huella: ${bare.join(', ')}`);
+    }
+    await page.close();
+  });
+
+  await test('modo inmersivo: teclado, rueda, Esc, «Ir a» y barra de parámetros', async () => {
+    const page = await openPage(chrome.browser);
+    await page.goto(`${base}?debug`);
+    await page.waitFor('window.__ag && document.getElementById("loading").classList.contains("done")', { timeout: 90000, what: 'laboratorio listo' });
+    await page.evaluate('__ag.enter("free"); true');
+    await page.waitFor('__ag.mode === "free" && document.getElementById("paperStage").hidden', { what: 'modo inmersivo' });
+    const key = (type, code, key, vk) => page.send('Input.dispatchKeyEvent', { type, code, key, windowsVirtualKeyCode: vk });
+
+    // caminar: W mueve la cámara hacia delante (−Z) y al soltar se para
+    await page.evaluate('__ag.view([0, 1.65, 2.5], [0, 1.65, -5]); true');
+    const z0 = await page.evaluate('__ag.camera.position.z');
+    await key('rawKeyDown', 'KeyW', 'w', 87);
+    await page.waitFor(`__ag.camera.position.z < ${z0} - 0.4`, { what: 'avanzar con W' });
+    await key('keyUp', 'KeyW', 'w', 87);
+
+    // rueda sobre el reloj: +1 h
+    await page.evaluate('__ag.view([-5.0, 1.8, -2.0], [-9, 2.55, -2.6]); true');
+    const h0 = await page.evaluate('__ag.state.hour');
+    const { w, h } = await page.evaluate('({ w: innerWidth, h: innerHeight })');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: w / 2, y: h / 2 });
+    // el objeto apuntado se calcula en el bucle: el aviso «Clic: ajustar…» confirma que ya lo está
+    await page.waitFor('!document.getElementById("prompt").hidden', { what: 'reloj apuntado' });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: w / 2, y: h / 2, deltaX: 0, deltaY: -120 });
+    await page.waitFor(`__ag.state.hour === ${(h0 + 1) % 24}`, { what: 'rueda sobre el reloj' });
+
+    // barra de parámetros → tarjeta; Esc la cierra
+    await page.click('.hud-params [data-open="temp"]');
+    await page.waitFor('!document.getElementById("panel").hidden', { what: 'tarjeta de temperatura' });
+    assert(/Temperatura/.test(await page.evaluate('document.getElementById("panelTitle").textContent')), 'tarjeta equivocada');
+    await key('rawKeyDown', 'Escape', 'Escape', 27);
+    await key('keyUp', 'Escape', 'Escape', 27);
+    await page.waitFor('document.getElementById("panel").hidden', { what: 'Esc cierra la tarjeta' });
+
+    // «Ir a» → viaje de cámara hasta la corchera
+    await page.evaluate('document.querySelector(".hud-travel").classList.add("open"); true');
+    await page.click('.hud-travel [data-go="board"]');
+    await page.waitFor('Math.hypot(__ag.camera.position.x - 4.3, __ag.camera.position.z - 1.4) < 0.05', { timeout: 30000, what: 'viaje a la corchera' });
+    noProblems(page);
     await page.close();
   });
 
@@ -122,8 +173,19 @@ try {
     await page.close();
   });
 
+  await test('sin data/model.js: la fuente de datos usa model.json', async () => {
+    const page = await openPage(chrome.browser, { intercept: (u) => /\/data\/model\.js(\?|$)/.test(u) });
+    await page.goto(`${base}?debug`);
+    await page.waitFor('window.__ag && document.getElementById("loading").classList.contains("done")', { timeout: 90000, what: 'laboratorio listo' });
+    const st = await page.evaluate('({ fatal: !document.getElementById("fatal").hidden, rows: document.getElementById("paperRows").textContent, pm: __ag.state.pm })');
+    assert(!st.fatal && /41/.test(st.rows) && st.pm > 0, `arranque con JSON incorrecto: ${JSON.stringify(st)}`);
+    assert(page.requests.some((u) => u.endsWith('/data/model.json')), 'no se pidió model.json');
+    page.problems.length = 0; // el fallo de carga de model.js es intencionado
+    await page.close();
+  });
+
   await test('sin datos del modelo: aviso claro', async () => {
-    const page = await openPage(chrome.browser, { intercept: (u) => u.includes('/data/model.js') });
+    const page = await openPage(chrome.browser, { intercept: (u) => /\/data\/model\.(js|json)/.test(u) });
     await page.goto(base);
     await page.waitFor('!document.getElementById("fatal").hidden', { what: 'aviso de error' });
     const title = await page.evaluate('document.querySelector("#fatal h2").textContent');
@@ -133,7 +195,7 @@ try {
 
   await test('datos de otra versión del esquema: aviso claro', async () => {
     const page = await openPage(chrome.browser, {
-      intercept: (u) => (u.includes('/data/model.js') ? { body: 'window.AG_DATA = { "meta": { "schema_version": 99 } };' } : null),
+      intercept: (u) => (/\/data\/model\.js(\?|$)/.test(u) ? { body: 'window.AG_DATA = { "meta": { "schema_version": 99 } };' } : null),
     });
     await page.goto(base);
     await page.waitFor('!document.getElementById("fatal").hidden', { what: 'aviso de datos incompatibles' });

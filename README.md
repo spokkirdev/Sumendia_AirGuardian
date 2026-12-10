@@ -86,7 +86,7 @@ Se abre `http://localhost:8000` en el navegador. Para usar otro puerto: `uv run 
 
 > Hace falta un servidor local porque la web usa módulos de JavaScript, que los navegadores no cargan con `file://`. Cualquier servidor estático vale, por ejemplo `uv run python -m http.server -d web 8000`.
 
-La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier hosting estático (GitHub Pages, Netlify, un bucket…). La versión en línea se sirve desde la rama `gh-pages`, que contiene solo `web/`; para actualizarla tras un cambio: `git subtree push --prefix web origin gh-pages`. Three.js (`web/vendor/`) y las fuentes (`web/fonts/`) van incluidos: la web no hace ninguna petición a terceros.
+La web es estática: la carpeta `web/` se puede publicar tal cual en cualquier hosting estático (GitHub Pages, Netlify, un bucket…). Para publicar es mejor la **versión compilada**: `uv run tools/build.py` genera `dist/`, igual que `web/` pero con una huella de contenido en cada archivo, para que los visitantes nunca mezclen archivos viejos y nuevos de la caché (pruébala con `uv run serve.py --dir dist`). La versión en línea se sirve hoy desde la rama `gh-pages`, que contiene solo `web/`; para actualizarla tras un cambio: `git subtree push --prefix web origin gh-pages` (la CI puede publicar `dist/` en su lugar; ver `EXPLICACION.md`, sección 16). Three.js (`web/vendor/`) y las fuentes (`web/fonts/`) van incluidos: la web no hace ninguna petición a terceros.
 
 ### Rendimiento y móvil
 
@@ -129,8 +129,8 @@ Al cerrar un panel con su botón, el ratón vuelve a quedar capturado sin un cli
 ## Comprobaciones automáticas
 
 ```bash
-uv run tools/check.py          # lint (ruff, biome), pruebas (pytest, node --test), CSP y datos reproducibles
-uv run tools/check.py --e2e    # además, el recorrido completo en Chrome sin interfaz
+uv run tools/check.py          # lint (ruff, biome), pruebas (pytest, node --test), CSP, datos reproducibles y compilación
+uv run tools/check.py --e2e    # además, el recorrido completo en Chrome sin interfaz (web/ y dist/)
 ```
 
 Las pruebas verifican, entre otras cosas, que la estimación de la web coincide con la de scikit-learn en más de 60.000 casos, que regenerar los datos da exactamente los mismos archivos y que la web no hace ninguna petición a terceros. La CI de GitHub (`.github/workflows/ci.yml`) ejecuta lo mismo en cada cambio. Hace falta Node ≥ 22 para las pruebas de JavaScript (sin instalar paquetes) y Chrome para las E2E.
@@ -145,6 +145,7 @@ air-guardian/
 ├── serve.py                 # servidor local (--port, --no-browser, --lan, --dir)
 ├── tools/csp.py             # mantiene el hash del importmap en la CSP de index.html
 ├── tools/check.py           # todas las comprobaciones en un comando (como la CI)
+├── tools/build.py           # versión para publicar: web/ → dist/ con huellas de contenido
 ├── tests/                   # python/ (pytest), js/ (node --test), e2e/ (Chrome sin interfaz)
 ├── .github/workflows/ci.yml # integración continua y publicación en GitHub Pages
 ├── biome.json               # linter de JavaScript
@@ -164,7 +165,11 @@ air-guardian/
     ├── js/quality.js        # calidad gráfica adaptable (detección del equipo y regulador de FPS)
     ├── js/boot.js           # arranque defensivo: errores, equipos sin WebGL, archivos que no cargan
     ├── js/main.js           # punto de entrada: periódico y carga diferida del laboratorio
-    ├── js/app.js            # laboratorio: modos inmersivo y guiado, controles, HUD, misiones
+    ├── js/app.js            # laboratorio: compone los módulos, modos inmersivo y guiado, bucle
+    ├── js/store.js          # estado único y estimación (los demás módulos se suscriben)
+    ├── js/view.js · rig.js · collision.js · input.js   # render, cámara, colisiones, teclado/ratón/táctil
+    ├── js/hud.js · panel.js · guide.js · missions.js · labels.js · toast.js   # interfaz del laboratorio
+    ├── js/data-source.js    # de dónde salen los datos (model.js o, si falta, model.json)
     ├── js/util.js · touch.js # utilidades compartidas y detección táctil
     ├── js/contract.js       # versión del esquema de datos y validación al arrancar
     ├── js/features.js       # registro de variables (rango, escala, marcas, icono)

@@ -1,7 +1,7 @@
 """Ejecuta todas las comprobaciones del proyecto, en el mismo orden que la CI.
 
     uv run tools/check.py           # lint + pruebas unitarias + contrato + reproducibilidad
-    uv run tools/check.py --e2e     # además, el recorrido completo en Chrome sin interfaz
+    uv run tools/check.py --e2e     # además, el recorrido completo en Chrome (web/ y dist/ compilado)
 
 Requisitos: uv (Python) y Node ≥ 22 (pruebas de JS, linter de JS vía npx y E2E). Para --e2e, Chrome.
 """
@@ -28,8 +28,12 @@ STEPS: list[tuple[str, list[str], bool]] = [
     ("JS · node --test", ["node", "--test", "tests/js/*.test.mjs"], True),
     ("Datos · reproducibles", ["uv", "run", "analysis/analyze.py"], False),
     ("Datos · sin cambios", ["git", "diff", "--exit-code", "--stat", "--", "web/data"], False),
+    ("Compilación · dist/ con huellas", ["uv", "run", "tools/build.py"], False),
 ]
-E2E = ("E2E · Chrome sin interfaz", ["node", "tests/e2e/smoke.mjs"], True)
+E2E = [
+    ("E2E · Chrome sin interfaz (web/)", ["node", "tests/e2e/smoke.mjs"], True),
+    ("E2E · versión compilada (dist/)", ["node", "tests/e2e/smoke.mjs", "--dir", "dist"], True),
+]
 
 
 def run(name: str, cmd: list[str]) -> bool:
@@ -54,7 +58,7 @@ def main() -> int:
             stream.reconfigure(encoding="utf-8")
 
     has_node = shutil.which("node") is not None
-    steps = STEPS + ([E2E] if args.e2e else [])
+    steps = STEPS + (E2E if args.e2e else [])
     failed, skipped = [], []
     for name, cmd, needs_node in steps:
         if needs_node and not has_node:

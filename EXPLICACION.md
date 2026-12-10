@@ -2,7 +2,7 @@
 
 > **Para quién es este documento.** Para un ingeniero informático que conoce la programación, las estructuras de datos y la web "clásica", pero no necesariamente los gráficos 3D en tiempo real, la ciencia de datos o el rendimiento en navegadores. Cada concepto se explica la primera vez que aparece, sin rebajar el nivel técnico: hay fórmulas, flujos de datos, decisiones de diseño y sus alternativas.
 >
-> **Cómo usarlo con Claude (app o web).** Sube o pega este archivo al principio de una conversación y pide, por ejemplo: *"Explícame paso a paso qué pasa desde que muevo el deslizador del viento hasta que cambia la niebla de la ciudad"*, o *"Profundiza en la sección 6.4 (posprocesado) con ejemplos"*. Al final hay una lista de preguntas preparadas (sección 18). Si quieres respuestas sobre el código exacto, adjunta además el archivo concreto (`web/js/main.js`, etc.): este documento da el mapa y el código da el detalle.
+> **Cómo usarlo con Claude (app o web).** Sube o pega este archivo al principio de una conversación y pide, por ejemplo: *"Explícame paso a paso qué pasa desde que muevo el deslizador del viento hasta que cambia la niebla de la ciudad"*, o *"Profundiza en la sección 6.4 (posprocesado) con ejemplos"*. Al final hay una lista de preguntas preparadas (sección 18). Si quieres respuestas sobre el código exacto, adjunta además el archivo concreto (`web/js/app.js`, `web/js/store.js`, etc.): este documento da el mapa y el código da el detalle.
 >
 > **Relación con los otros documentos.** `README.md` es la entrega del reto (cómo arrancar, hallazgo, MAE, limitaciones). `CLAUDE.md` es la memoria de trabajo del proyecto, densa y pensada para quien ya lo conoce. Este archivo es el **manual de arquitectura**: explica el *porqué* y el *cómo* de todo.
 
@@ -88,9 +88,13 @@ Lo más importante desde el punto de vista técnico:
 │   ├─ <script src="data/model.js">        → window.AG_DATA (datos + árbol)              │
 │   └─ <script type="module" src="js/main.js"> → periódico; si hay WebGL, import(app.js) │
 │                                                                                        │
-│  app.js (orquestador del laboratorio)                                                  │
+│  model.js ◄─ data-source.js (AG_DATA o model.json) + contract.js (validación)          │
+│  app.js (compone el laboratorio; ver 8.9)                                              │
+│   ├─ store.js     estado único y setParams; HUD, tarjeta y misiones se suscriben       │
+│   ├─ view.js · rig.js · input.js   render, cámara en primera persona, entrada          │
+│   ├─ hud.js · panel.js · guide.js · missions.js · labels.js   interfaz                 │
 │   ├─ quality.js   nivel gráfico, regulador de FPS, fábrica de materiales               │
-│   ├─ model.js     predictPath(), bandas, smogLevel(), escala de Iws                    │
+│   ├─ model.js     predictVector(), bandas, smogLevel(), escala de Iws                  │
 │   ├─ newspaper.js portada con SVG                                                      │
 │   ├─ city.js      Pekín 3D: cielo (shader), niebla, edificios, partículas, tráfico     │
 │   ├─ lab.js       sala 3D, mobiliario horneado, luces, objetos interactivos            │
@@ -102,7 +106,8 @@ Lo más importante desde el punto de vista técnico:
 └────────────────────────────────────────────────────────────────────────────────────────┘
              │
              ▼
-   Servido por: serve.py (local, http.server de Python)  o  GitHub Pages (rama gh-pages)
+   Servido por: serve.py (local, http.server de Python)  o  un hosting estático con la
+   versión compilada de tools/build.py (dist/, con huellas de contenido; sección 16)
 ```
 
 ### 2.2 La idea arquitectónica central
@@ -118,24 +123,28 @@ El coste es que hay que **mantener dos implementaciones** sincronizadas (el entr
 ### 2.3 Árbol de dependencias entre módulos JS
 
 ```
-main.js ──► newspaper.js ──► model.js (lee y valida window.AG_DATA), util.js, i18n
+main.js ──► newspaper.js ──► model.js, util.js, i18n
         ──► touch.js
         ──► import('./app.js')   (dinámico, solo con WebGL)
 
-model.js ──► contract.js (validate), config.js, i18n/index.js
-features.js ──► model.js, config.js           (registro de variables)
+model.js ──► data-source.js (loadData), contract.js (validate), config.js, i18n/index.js
+features.js ──► model.js, config.js                    (registro de variables)
+store.js ──► features.js                               (estado único; sin DOM ni three.js)
+collision.js                                           (sin dependencias)
 
-app.js  ──► quality.js ──► three
-        ──► model.js, features.js, config.js, i18n, util.js, touch.js
+app.js  ──► store.js, view.js, rig.js, input.js, hud.js, missions.js, labels.js, panel.js, guide.js
         ──► city.js ──► quality.js, three
-        ──► lab.js  ──► boards.js ──► model.js, three
+        ──► lab.js  ──► boards.js ──► model.js, i18n, three
                     ──► quality.js
-        ──► fx.js   ──► three/addons (Pass)
         ──► crisis.js ──► model.js, features.js, config.js, i18n, quality.js, three
-        ──► three/addons (EffectComposer, RenderPass, UnrealBloomPass, OutputPass)
+view.js ──► fx.js, quality.js, three/addons (EffectComposer, RenderPass, UnrealBloomPass, OutputPass)
+rig.js  ──► collision.js, three          input.js ──► touch.js, three
+hud.js · panel.js · missions.js · labels.js · guide.js ──► model/features/config/i18n, toast.js
 ```
 
-No hay dependencias circulares. `app.js` es el único que conoce a todos; el resto recibe lo que necesita por parámetro (inyección de dependencias, ver `createCrisis(ctx)` en la sección 11).
+```
+
+No hay dependencias circulares. `app.js` es el único que conoce a todos; el resto recibe lo que necesita por parámetro (inyección de dependencias: `createPanel({...})`, `createInput({...})`, `createCrisis(ctx)` en la sección 11). Así cada módulo se puede leer, cambiar y probar por separado.
 
 ---
 
@@ -178,7 +187,8 @@ No hay dependencias circulares. `app.js` es el único que conoce a todos; el res
 |---|---|
 | `serve.py` | Servidor HTTP estático mínimo (módulo `http.server` de la librería estándar). Abre el navegador; con `--lan` escucha en la red local para probar desde el móvil |
 | **git + GitHub** | Repositorio `spokkirdev/Sumendia_AirGuardian`, rama `main` |
-| **GitHub Pages** | Hosting estático gratuito. Sirve la rama `gh-pages`, que contiene solo la carpeta `web/` (sección 16) |
+| **GitHub Pages** | Hosting estático gratuito. Sirve la rama `gh-pages` (carpeta `web/`) o, con la CI, la versión compilada `dist/` (sección 16) |
+| `tools/build.py` | «Compilación» sin bundler: copia `web/` en `dist/` con una huella de contenido en cada URL y un importmap que remapea todos los módulos (sección 16) |
 
 ---
 
@@ -444,19 +454,27 @@ main.js
      no → AG_BOOT.fatal('webgl'): aviso discreto y botones de entrada desactivados; fin
      sí → import('./app.js')               (el laboratorio se carga mientras se lee)
 
+model.js (al importarlo, antes que cualquier otro módulo que use DATA)
+   loadData(): window.AG_DATA (lo normal) o, si data/model.js no cargó, fetch('data/model.json')
+   validate(): versión del esquema, claves, variables, nodos… → si falla, error agKind='data'
+   (espera de nivel superior: los módulos que importan DATA esperan a tenerlo)
+
 app.js
-3. Crea WebGLRenderer (antialias según calidad), Scene, PerspectiveCamera
-   (si falla, el error lleva agKind='webgl' y boot.js muestra el aviso adecuado)
-4. Crea EffectComposer: RenderPass → SilhouettePass → UnrealBloomPass → OutputPass
-5. applyQuality()                         → pixel ratio, bloom, clases CSS…
+3. createStore(INITIAL)                   → estado único S y setParams
+   createView(canvas)                     → WebGLRenderer, escena, cámara y composer:
+                                            RenderPass → SilhouettePass → UnrealBloomPass → OutputPass
+                                            (si falla, agKind='webgl' y boot.js avisa)
+   createRig, createHud, createMissions, createInput, createPanel, createGuide
+   (cada módulo se suscribe al estado o recibe por parámetro lo que necesita)
+4. applyQuality()                         → pixel ratio, bloom, clases CSS…
 6. Espera a las fuentes (máx. 2,5 s)      → las texturas canvas usan Caveat y Libre Franklin
 7. ready = fontsReady.then(() => {
      city   = buildCity(scene)
      labApi = buildLab(scene)
-     buildLabels(); pickables = …
+     labels = createLabels(...); pickables = …
      crisis = createCrisis({...})
-     applyQuality(); setParams({}, 'init')
-     compila shaders (compileAsync o compile) mientras el usuario lee el periódico
+     applyQuality(); store.setParams({}, 'init')
+     view.warmUp(): compila shaders mientras el usuario lee el periódico
      quita el indicador de carga
      requestAnimationFrame(loop)          → arranca el bucle de render
      AG_BOOT.ready()                      → desde aquí, los errores solo se registran
@@ -475,7 +493,7 @@ app.js
 
 ## 8. Módulo a módulo
 
-Tamaño aproximado: `main.js` 950 líneas, `crisis.js` 740, `lab.js` 680, `city.js` 510, `boards.js` 480, `newspaper.js` 150, `quality.js` 125, `fx.js` 85, `model.js` 80, `style.css` 720, `index.html` 330.
+Tamaño aproximado: `crisis.js` 760 líneas, `lab.js` 680, `city.js` 510, `boards.js` 490, `app.js` 340, `input.js` 160, `panel.js` 150, `newspaper.js` 150, `quality.js` 125, `model.js` 95, `rig.js` 90, `view.js` 90, `guide.js` 90, `fx.js` 85, `hud.js` 80, y el resto (estado, registro, configuración, contrato, utilidades) por debajo de 65. `style.css` 720, `index.html` 350.
 
 ### 8.1 `model.js` — el modelo en el navegador
 
@@ -506,7 +524,7 @@ Genera el periódico con cadenas de texto SVG (funciones `hbars`, `vbars`, `hour
 6. Partículas: cuántas (`smog · Q.particles`), opacidad, tamaño, color y deriva con el viento (bucle JS sobre el array de posiciones y `needsUpdate`).
 7. Bruma, tráfico y efectos de crisis.
 
-`setState({smog, hour, wind})` recibe valores **ya suavizados** desde `main.js` (sección 9).
+`setState({smog, hour, wind})` recibe valores **ya suavizados** desde el bucle de `app.js` (sección 9).
 
 ### 8.4 `lab.js` — el laboratorio
 
@@ -523,9 +541,9 @@ Restricciones: no usar escalas negativas (invierten el orden de los vértices y 
 
 **Objetos interactivos** (`register(id, group, anchor, color, ringPos, lightPos, lightK)`): reloj 24 h (`hour`), termómetro (`temp`), acumulador eólico (`iws`), corchera (`board`), holo-árbol (`tree`), periódico en atril (`paper`), botón rojo (`alarm`). Cada uno guarda sus mallas (para el raycast), un punto de anclaje (para la etiqueta flotante), un anillo luminoso en el suelo, una luz de acento opcional y los materiales que brillan. `lightK` atenúa la luz de acento de los objetos que se "quemaban" con el bloom.
 
-**Colisiones:** lista de obstáculos en el plano XZ, círculos `{x, z, r}` y rectángulos `{x0, x1, z0, z1}`. `main.js` empuja al jugador (círculo de radio 0,35) fuera de ellos, lo que produce un deslizamiento natural a lo largo de las paredes.
+**Colisiones:** lista de obstáculos en el plano XZ, círculos `{x, z, r}` y rectángulos `{x0, x1, z0, z1}`. `collide()` de `collision.js` (lo llama `rig.js`) empuja al jugador (círculo de radio 0,35) fuera de ellos, lo que produce un deslizamiento natural a lo largo de las paredes.
 
-**`parts`:** referencias a lo que `main.js` y `crisis.js` animan: aguja del reloj, líquido del termómetro, nivel del depósito, aspas, remolino, texturas vivas (corchera, árbol, LED, manómetro, monitores), luz del ventanal, LED del rack, piezas del botón rojo (tapa, seta, balizas) y luces del techo.
+**`parts`:** referencias a lo que `app.js` y `crisis.js` animan: aguja del reloj, líquido del termómetro, nivel del depósito, aspas, remolino, texturas vivas (corchera, árbol, LED, manómetro, monitores), luz del ventanal, LED del rack, piezas del botón rojo (tapa, seta, balizas) y luces del techo.
 
 ### 8.5 `boards.js` — texturas dibujadas
 
@@ -561,19 +579,23 @@ Sección 11.
 
 Sección 12.
 
-### 8.9 `main.js` — el orquestador
+### 8.9 `app.js` y sus módulos — el laboratorio
 
-Responsabilidades:
-- **Render**: renderer, cámara, composer, `resize`, `applyQuality`.
-- **Estado** `S` y la función central `setParams(p, source)` (sección 10.1).
-- **Modos**: `enterLab`, `showPaper`, `setMode('free'|'guided')`.
-- **Tarjeta de ajuste** (`#panel`): doble uso, modal en modo inmersivo y tarjeta fija en el guiado. Configuración por parámetro en `PANELS` (cómo convertir valor ↔ posición del deslizador, marcas, franja habitual p5–p95). Objetos informativos en `INFO`.
-- **Modo guiado**: `STOPS` (8 paradas con posición y punto de mira de la cámara), `guideGo`, `frameStop` (encuadre), `nearestStop`.
-- **Controles**: teclado, ratón (pointer lock), táctil (arrastre y joystick), rueda, raycast, colisiones.
-- **Misiones** (7), **microclimas**, *toasts*, **certificado** final.
-- **Etiquetas flotantes**: proyección 3D → 2D de los anclajes.
-- **Bucle** `loop()` (sección 9).
-- `window.__ag`: puerta de depuración (sección 15).
+`app.js` solo **compone**: crea cada pieza, les pasa lo que necesitan, gestiona los modos (`enterLab`, `showPaper`, `setMode`), decide qué hace cada objeto al usarlo (`useObject`) y ejecuta el bucle (sección 9). El resto está en módulos con una sola responsabilidad:
+
+| Módulo | Responsabilidad | Interfaz principal |
+|---|---|---|
+| `store.js` | Estado único `S` y `setParams(p, source)`: limita, estima con el árbol, registra hojas y avisa a los suscriptores **en orden** | `createStore(initial)` → `{ S, discovered, setParams, subscribe }` |
+| `view.js` | Renderer, escena, cámara, composer, `resize`, calidad aplicada, pérdida del contexto, `warmUp` | `createView(canvas)` → `{ scene, camera, render(), resize(), applyQuality(), lost }` |
+| `rig.js` + `collision.js` | Cámara en primera persona: mirada suavizada, viajes (*tweens*), caminar con inercia, balanceo, FOV al correr; colisiones (función pura) | `createRig(camera, …)` → `{ look, startTween, viewAt, update(dt, free, ejes), applyRotation }` |
+| `input.js` | Teclado, ratón con y sin *pointer lock*, táctil (arrastre y joystick), rueda. Traduce eventos en intenciones | `createInput({ canvas, rig, state, on })` → `{ axes(), requestLock, suspendLock/resumeLock, mouse, locked }` |
+| `hud.js` | Lectura, banda, medidor, parámetros, avisos de extrapolación, delta, microclimas; menú de calidad | `createHud({ store })` → `{ frame(pm) }` · `createQualityMenu` |
+| `panel.js` | Tarjeta de ajuste (modal en inmersivo, fija en guiado) y zoom. `PANELS` sale del registro de variables | `createPanel({...})` → `{ show, openParam, close, openZoom, param, open }` |
+| `guide.js` | `STOPS` (8 paradas), flechas, puntos, encuadre sobre la tarjeta (`frame`), parada más cercana | `createGuide({...})` → `{ go, goId, step, frame, nearest, current }` |
+| `missions.js` + `toast.js` | 7 misiones (escuchan el estado), certificado y cola de avisos | `createMissions({ store, onAllDone })` → `{ complete, seen, setCollapsed }` |
+| `labels.js` | Etiquetas flotantes (3D → 2D) y su valor actual | `createLabels({...})` → `{ update }` · `labelValue(id, store)` |
+
+`window.__ag` (puerta de depuración, sección 15) también se monta en `app.js`.
 
 ---
 
@@ -620,7 +642,7 @@ Es un **filtro exponencial** (un sistema de primer orden). Usar `e^(−λ·dt)` 
 - La cámara usa orden de rotación `'YXZ'`: primero gira en horizontal (*yaw*) y luego inclina (*pitch*), como una cabeza. Así el horizonte nunca se tuerce.
 - Vector "adelante" en el plano: `(−sin yaw, 0, −cos yaw)`; "derecha": `(cos yaw, 0, −sin yaw)`.
 - Velocidad: 3,1 m/s andando, 5,4 corriendo; con el joystick, de 1,2 a 4,6 según la inclinación.
-- Colisión: tras mover, `collide()` limita la posición a la sala y empuja fuera de cada obstáculo (para un rectángulo, el punto más cercano del rectángulo al jugador; si la distancia es menor que el radio, se recoloca a distancia exacta). Como solo se corrige la componente que penetra, el jugador **resbala** por las paredes.
+- Colisión: tras mover, `collide()` (`collision.js`, función pura con pruebas) limita la posición a la sala y empuja fuera de cada obstáculo (para un rectángulo, el punto más cercano del rectángulo al jugador; si la distancia es menor que el radio, se recoloca a distancia exacta). Como solo se corrige la componente que penetra, el jugador **resbala** por las paredes.
 
 ---
 
@@ -630,20 +652,20 @@ Es un **filtro exponencial** (un sistema de primer orden). Usar `e^(−λ·dt)` 
 
 ```
 usuario arrastra #panelSlider (0…1)
-  │ evento 'input'
+  │ evento 'input' (panel.js)
   ▼
 PANELS.iws.fromS(s) = iwsFromSlider(s)          escala log → Iws (p. ej. 25,3)
   ▼
-setParams({ iws: 25,3 }, 'panel')
-  ├─ limita valores a rangos válidos
-  ├─ predictPath(hour, temp, iws) → { value: 62,4, leaf: 17, path: [0,1,…,17] }
-  ├─ S.pm, S.path, S.leaf actualizados
-  ├─ microclima nuevo → toast
-  ├─ HUD: banda, color, marca del medidor, valores de los parámetros, aviso si se sale de p1–p99
-  ├─ delta "▼ −31 µg/m³ más limpio" (se borra a los 2,6 s)
-  ├─ syncPanel(): valor grande y "Estimación en directo"
-  ├─ checkMissions(): primer ajuste, barrendero invisible, cielo azul…
-  └─ boardsDirty = true
+store.setParams({ iws: 25,3 }, 'panel')        (store.js)
+  ├─ clampFeature: limita valores a rangos válidos (features.js)
+  ├─ predictState(S) → { value: 62,4, leaf: 17, path: [0,1,…,17] }
+  ├─ S.pm, S.path, S.leaf actualizados; ¿hoja nueva?; referencia de la misión del viento
+  └─ avisa a los suscriptores, en el orden en que se suscribieron:
+       1. hud.js:      banda, color, medidor, parámetros, aviso p1–p99, delta «▼ −31 µg/m³ más limpio»,
+                       contador de microclimas (+ aviso si la hoja es nueva)
+       2. missions.js: primer ajuste, barrendero invisible, cielo azul…
+       3. panel.js:    valor grande y «Estimación en directo» (si la tarjeta está abierta)
+       4. app.js:      boardsDirty = true
   ▼
 siguientes fotogramas (loop):
   ├─ vis.smog → smogLevel(62,4), suavizado
@@ -651,16 +673,16 @@ siguientes fotogramas (loop):
   ├─ city: menos niebla, cielo más azul, menos partículas, deriva más rápida, bruma que se aclara
   ├─ laboratorio: entra más luz por el ventanal; el depósito se llena; las aspas giran más rápido
   ├─ corchera, holo-árbol (nuevo camino iluminado), LED, monitores se redibujan
-  └─ el número del HUD "cuenta" hacia 62
+  └─ el número del HUD "cuenta" hacia 62 (hud.frame)
 ```
 
 ### 10.2 Entrar al laboratorio y cambiar de modo
 
-`enterLab(m)` anima la salida del periódico, muestra el HUD y llama a `setMode(m)`. El modo es una variable más una **clase en `<body>`** (`body.free` / `body.guided`); el CSS muestra u oculta elementos según esa clase. Al pasar de libre a guiado, se elige la parada más cercana a donde estás mirando (`nearestStop`: ángulo entre la dirección de la cámara y cada objeto, más una penalización por distancia).
+`enterLab(m)` anima la salida del periódico, muestra el HUD y llama a `setMode(m)`. El modo es una variable más una **clase en `<body>`** (`body.free` / `body.guided`); el CSS muestra u oculta elementos según esa clase. Al pasar de libre a guiado, se elige la parada más cercana a donde estás mirando (`guide.nearest()`: ángulo entre la dirección de la cámara y cada objeto, más una penalización por distancia).
 
 ### 10.3 El encuadre del modo guiado
 
-Cada parada tiene `pos` (dónde se coloca la cámara) y `at` (hacia dónde mira). Pero la tarjeta inferior tapa la parte baja de la pantalla, así que mirar "al centro" dejaría el objeto medio tapado. `frameStop` corrige el ángulo:
+Cada parada tiene `pos` (dónde se coloca la cámara) y `at` (hacia dónde mira). Pero la tarjeta inferior tapa la parte baja de la pantalla, así que mirar "al centro" dejaría el objeto medio tapado. `guide.frame()` (`guide.js`) corrige el ángulo:
 
 ```
 d  = at − pos
@@ -685,15 +707,15 @@ Cada fotograma, para cada objeto: `anchor.project(camera)` da coordenadas normal
 
 ### 11.1 Integración por inyección de dependencias
 
-`crisis.js` no importa `main.js`. Recibe un objeto `ctx` con todo lo que necesita:
+`crisis.js` no importa `app.js`. Recibe un objeto `ctx` con todo lo que necesita:
 
 ```js
 createCrisis({
   scene, S, setParams, labApi, city, panels, colors, reduceMotion,
   getMode, complete, markDirty,
   viewWindow,   // mueve la cámara al ventanal
-  onStart,      // main.js suelta el ratón, cierra paneles…
-  onEnd,        // main.js cambia de modo al salir
+  onStart,      // app.js suelta el ratón, cierra paneles…
+  onEnd,        // app.js cambia de modo al salir
 })
 // devuelve { start, update, shakeRot, shakePos, active, phase, TARGET }
 ```
@@ -786,7 +808,7 @@ Solo en modo «Automática». Mide los FPS reales en ventanas de 1,6 s:
 
 Bajar la resolución es la palanca más eficaz porque el coste de casi todo (iluminación por píxel, posprocesado, partículas) es proporcional al número de píxeles. Es la misma técnica que usan las consolas (*dynamic resolution scaling*).
 
-Cada cambio emite un evento (`onQualityChange`) que `main.js` aplica en `applyQuality()`: pixel ratio, tamaño del composer, bloom, silueta, clase CSS `lowfx`, visibilidad de las luces de acento y el texto del menú.
+Cada cambio emite un evento (`onQualityChange`) que `app.js` aplica en `applyQuality()` (con `view.applyQuality()`): pixel ratio, tamaño del composer, bloom, silueta, clase CSS `lowfx`, visibilidad de las luces de acento y el texto del menú.
 
 ### 12.5 Optimizaciones que valen para todos
 
@@ -838,7 +860,7 @@ Este patrón (el JS cambia una clase, el CSS decide qué se ve) mantiene la lóg
 - **> 980 px**: diseño de escritorio. HUD a la izquierda, misiones a la derecha, "Ir a" en columna abajo a la izquierda, ayuda de teclas.
 - **≤ 980 px (tableta)**: misiones (plegadas), ajustes e «Ir a» (plegable) en una columna a la derecha.
 - **≤ 720 px (móvil vertical)**: HUD compacto; barra de parámetros abajo; conmutador de modo y botón Ventanal solo con icono; panel del modo inmersivo como **hoja inferior** (*bottom sheet*); banner de crisis en dos filas.
-- **Altura ≤ 520 px en horizontal (móvil apaisado)**: la tarjeta del modo guiado pasa a ser una **hoja lateral** y `frameStop` encuadra el objeto en el hueco de su izquierda.
+- **Altura ≤ 520 px en horizontal (móvil apaisado)**: la tarjeta del modo guiado pasa a ser una **hoja lateral** y `guide.frame()` encuadra el objeto en el hueco de su izquierda.
 - **Áreas seguras**: `viewport-fit=cover` + `env(safe-area-inset-*)` para no quedar bajo el notch o la barra de inicio.
 - `100dvh` (altura dinámica del viewport) en lugar de `100vh`, porque en móvil la barra del navegador cambia la altura visible.
 
@@ -871,14 +893,19 @@ Ratón, dedo y lápiz generan los mismos eventos (`pointerdown/move/up`) con un 
 
 | Objeto | Dónde | Qué guarda | Quién lo cambia |
 |---|---|---|---|
-| `S` | main.js | `hour, temp, iws` (entradas), `pm, path, leaf` (salida del modelo) | **Solo `setParams`** |
-| `vis` | main.js | Versión suavizada para lo visual: `smog, hour, wind, liquid, pm` | El bucle |
+| `S` | store.js | `hour, temp, iws` (entradas), `pm, path, leaf` (salida del modelo) | **Solo `setParams`** |
+| `discovered` | store.js | Hojas descubiertas (Set) | `setParams` |
+| `vis` | app.js | Versión suavizada para lo visual: `smog, hour, wind, liquid, pm` | El bucle |
 | `Q` | quality.js | Ajustes de calidad vigentes | `setTier`, regulador, menú |
-| `mode`, `inLab`, `panelOpen`, `infoOpen`, `gi` | main.js | Modo, si estás en el laboratorio, tarjeta abierta, parada guiada | Funciones de modo y tarjeta |
-| `done`, `seen`, `discovered` | main.js | Misiones cumplidas, zooms vistos, hojas descubiertas (Sets) | Misiones y `setParams` |
+| `mode`, `inLab`, `hovered` | app.js | Modo, si estás en el laboratorio, objeto apuntado | Funciones de modo y raycast |
+| `param`, `info` | panel.js | Qué muestra la tarjeta | `show`, `openParam`, `close`, `hide` |
+| `gi` | guide.js | Parada guiada actual | `go`, `step` |
+| `yaw`, `pitch`, `tween`, velocidad | rig.js | Orientación, viaje en curso, inercia | `look`, `startTween`, `update` |
+| teclas, `locked`, joystick | input.js | Entrada en curso | Eventos del navegador |
+| `done`, `seen` | missions.js | Misiones cumplidas, zooms vistos | `complete`, `seen` |
 | estado interno de crisis | crisis.js | `phase, pt, rec (decisiones, muestras, casos), vis (alert, party, shake)` | La propia crisis |
 
-**Patrón clave: una sola puerta de entrada.** Cualquier cambio de parámetros (deslizador, rueda, escenario rápido, crisis) pasa por `setParams(p, source)`. El argumento `source` (`'init' | 'panel' | 'preset' | 'wheel' | 'crisis'`) permite reaccionar distinto: por ejemplo, los cambios de la crisis no cuentan para las demás misiones ni muestran el aviso de microclima nuevo.
+**Patrón clave: una sola puerta de entrada.** Cualquier cambio de parámetros (deslizador, rueda, escenario rápido, crisis) pasa por `store.setParams(p, source)`, y quien necesita reaccionar se suscribe con `store.subscribe(fn)` en lugar de que `setParams` llame a cada módulo. El argumento `source` (`'init' | 'panel' | 'preset' | 'wheel' | 'crisis'`) permite reaccionar distinto: por ejemplo, los cambios de la crisis no cuentan para las demás misiones ni muestran el aviso de microclima nuevo.
 
 ### 14.2 Convenciones del proyecto
 
@@ -941,11 +968,13 @@ uv run tools/check.py --e2e    # además, el recorrido completo en Chrome sin in
 | Contrato | `tests/python/test_contract.py` | Estructura de `model.json` (sin ciclos ni nodos huérfanos), `model.js` = envoltorio exacto de `model.json` y **paridad**: el recorrido del JSON y el `web/js/model.js` real (ejecutado con Node) coinciden con `sklearn.predict` en ~62.000 casos |
 | Seguridad | `tests/python/test_security.py` | Huellas de three.js, hash de la CSP, CSP restrictiva, ningún recurso de terceros, sin manejadores en línea, y el servidor local (cabeceras, sin listados, sin salir de `web/`) |
 | JS unitario | **node --test** `tests/js/` | `model.js` (camino, umbral `<=`, bandas, `smogLevel`, escala log invertible, reglas), `util.js` (`esc`, `fmt`) y `contract.test.mjs` (`validate` acepta los datos publicados y rechaza versiones, variables y nodos incorrectos; `features.js`: orden, límites, rueda y escalas invertibles) |
+| Estado, colisiones y datos | `tests/js/store.test.mjs`, `collision.test.mjs`, `data-source.test.mjs` | `setParams` limita, estima, registra hojas y avisa en orden; referencia de la misión del viento; paredes y obstáculos; orientación; fuente de datos (script, JSON y errores de red, HTTP o JSON como errores de datos) |
+| Compilación | `tests/python/test_build.py` | `tools/build.py` es determinista, no toca `web/`, la CSP vale, el importmap cubre todos los módulos y cada `?v=` coincide con el contenido del archivo |
 | Versión del contrato | `tests/python/test_contract.py` | `meta` correcto y **misma `SCHEMA_VERSION` y variables** en `analyze.py` y `contract.js` |
 | Lint JS | **Biome** 2.6.10 vía `npx` (sin `package.json`) | Variables sin declarar o sin usar, imports muertos, asignaciones en expresiones… |
 | E2E | `tests/e2e/smoke.mjs` | Ver abajo |
 
-**E2E con Chrome sin interfaz.** `tests/e2e/cdp.mjs` es un cliente propio de **CDP** (Chrome DevTools Protocol, un WebSocket con comandos JSON) sin dependencias. `smoke.mjs` arranca `serve.py` en un puerto aleatorio y Chrome *headless*, abre la web con `?debug`, ejecuta código con `Runtime.evaluate` (usando `__ag` y clics por DOM) y recoge excepciones, errores de consola, violaciones de CSP y todas las peticiones de red. Escenarios: recorrido completo (periódico → 8 paradas guiadas → HUD → inmersivo → crisis hasta el informe), pérdida y recuperación del contexto WebGL, `__ag` ausente sin `?debug`, datos que no cargan (interceptados con `Fetch.failRequest`), datos de otra versión del esquema (servidos con `Fetch.fulfillRequest`), móvil vertical emulado y equipo sin WebGL (`--disable-3d-apis`). Falla si hay cualquier error o una sola petición a otro dominio. `AG_SHOTS=1` guarda capturas en `tests/e2e/out/`.
+**E2E con Chrome sin interfaz.** `tests/e2e/cdp.mjs` es un cliente propio de **CDP** (Chrome DevTools Protocol, un WebSocket con comandos JSON) sin dependencias. `smoke.mjs` arranca `serve.py` en un puerto aleatorio y Chrome *headless*, abre la web con `?debug`, ejecuta código con `Runtime.evaluate` (usando `__ag` y clics por DOM) y recoge excepciones, errores de consola, violaciones de CSP y todas las peticiones de red. Escenarios: recorrido completo (periódico → 8 paradas guiadas → HUD → inmersivo → crisis hasta el informe), modo inmersivo con eventos reales (W para caminar, rueda sobre el reloj, barra de parámetros, Esc y viaje «Ir a»), `model.js` que no carga (la web arranca con `model.json`), pérdida y recuperación del contexto WebGL, `__ag` ausente sin `?debug`, datos que no cargan (interceptados con `Fetch.failRequest`), datos de otra versión del esquema (servidos con `Fetch.fulfillRequest`), móvil vertical emulado y equipo sin WebGL (`--disable-3d-apis`). Falla si hay cualquier error o una sola petición a otro dominio. Con `--dir dist` (o `AG_DIR=dist`) prueba la versión compilada y además exige que todo recurso propio se pida con su huella. `AG_SHOTS=1` guarda capturas en `tests/e2e/out/`.
 
 **Integración continua** (`.github/workflows/ci.yml`): en cada push y pull request, tres trabajos (Python, JS y E2E, este con las capturas como artefacto). En `main`, si todo pasa y la variable `PAGES_FROM_ACTIONS` vale `true`, publica `web/` en GitHub Pages con `actions/deploy-pages`.
 
@@ -969,6 +998,7 @@ git subtree push --prefix web origin gh-pages
 - Todas las rutas de la web son **relativas** (`./vendor/...`, `css/style.css`), por eso funciona tanto en `localhost:8000/` como en `spokkirdev.github.io/Sumendia_AirGuardian/`.
 - Flujo actual: cambio → commit en `main` → `git push` → `git subtree push --prefix web origin gh-pages` → GitHub publica en 1–2 minutos.
 - **Flujo recomendado (CI):** en Settings → Pages elegir «GitHub Actions» como fuente y crear la variable `PAGES_FROM_ACTIONS = true`. A partir de ahí, cada push a `main` que pase todas las pruebas se publica solo y la rama `gh-pages` deja de hacer falta.
+- **Versión compilada (`tools/build.py`).** En desarrollo, `serve.py` manda `no-store` y siempre se ve lo último. En un hosting real, el navegador guarda en caché los archivos y, tras publicar, un visitante podría mezclar módulos viejos y nuevos. `uv run tools/build.py` copia `web/` en `dist/` y añade a cada URL una huella del contenido (`?v=<10 hex del SHA-256>`): si un archivo cambia, cambia su URL; si no, la caché sigue valiendo. Los módulos se importan con rutas relativas, así que no se toca el código: el importmap de `dist/index.html` remapea cada URL de módulo (también los complementos de three.js) a su versión con huella. Se reescriben las referencias de `index.html` y de `fonts.css`, se recalcula el hash de la CSP y se escribe `build-manifest.json` (archivos y huellas). Es determinista y solo usa la biblioteca estándar. Probar: `uv run serve.py --dir dist`. La CI publica `dist/`; la rama `gh-pages` (con `web/` tal cual) sigue funcionando, solo que sin huellas.
 - `.gitattributes` fija el fin de línea LF en todas las plataformas: las huellas SHA-256 y el hash de la CSP dependen de los bytes exactos.
 
 ---
@@ -1007,7 +1037,7 @@ git subtree push --prefix web origin gh-pages
 - Iconos PNG del manifiesto por si algún navegador no acepta SVG.
 - `IWS_MAX = 400` recorta el máximo real (565).
 - Los textos estáticos de `index.html` (HUD, menús, ayudas) aún no están en `i18n`.
-- `app.js` concentra muchas responsabilidades (~950 líneas); candidatos a extraer: controles, modo guiado, misiones/HUD.
+- `crisis.js` (~760 líneas) junta estado, audio, partículas e informe; candidato a dividir como se hizo con `app.js`.
 - README: completar "Reparto del trabajo" y "otras herramientas de IA".
 
 ---
@@ -1035,7 +1065,7 @@ Copia y pega cualquiera de estas en una conversación junto con este documento (
 12. ¿Cómo funcionan los import maps y los módulos ES sin bundler? ¿Qué pierdo y qué gano frente a Vite?
 13. Explícame el patrón de inyección de dependencias de `createCrisis(ctx)` y cómo lo testearía.
 14. ¿Por qué el suavizado `1 − e^(−λ·dt)` es independiente de los FPS? Demuéstralo.
-15. Propón cómo dividir `main.js` en módulos más pequeños sin romper nada.
+15. Propón cómo dividir `crisis.js` en módulos más pequeños sin romper nada, como se hizo con `app.js` (sección 8.9).
 
 **Rendimiento y móvil**
 16. ¿Qué es una draw call y cómo medirlas en este proyecto?

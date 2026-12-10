@@ -66,8 +66,12 @@ jobs:
         with:
           node-version: 22
       - run: uv sync --locked
-      - name: Recorrido completo y casos de fallo
+      - name: Recorrido completo y casos de fallo (web/)
         run: AG_SHOTS=1 node tests/e2e/smoke.mjs
+        env:
+          CHROME: /usr/bin/google-chrome
+      - name: Versión compilada con huellas (dist/)
+        run: uv run tools/build.py && node tests/e2e/smoke.mjs --dir dist
         env:
           CHROME: /usr/bin/google-chrome
       - name: Capturas (siempre, para revisar fallos)
@@ -91,9 +95,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Compilar (huellas de contenido para la caché; solo biblioteca estándar)
+        run: python3 tools/build.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: web
+          path: dist
       - id: deployment
         uses: actions/deploy-pages@v4
